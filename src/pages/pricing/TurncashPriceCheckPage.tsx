@@ -1,0 +1,645 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  AlertTriangle,
+  ArrowDownRight,
+  ArrowUpRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  History,
+  Loader2,
+  RefreshCw,
+  Scale,
+  Search,
+  Undo2,
+} from 'lucide-react';
+import { apiClient } from '../../api/client';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+
+interface Actor {
+  adminId?: string;
+  name?: string;
+}
+
+interface Change {
+  modelId: string;
+  variantId: string;
+  brandName: string;
+  modelName: string;
+  variant: string;
+  ourPrice: number;
+  turncashPrice: number;
+  turncashModel: string;
+  turncashVariant: string;
+  url?: string;
+}
+
+interface Summary {
+  compared: number;
+  same: number;
+  different: number;
+  turncashHigher: number;
+  turncashLower: number;
+  turncashOnlyModels: number;
+  turncashOnlyVariants: number;
+  ourModelsNotOnTurncash: number;
+  ourVariantsNotOnTurncash: number;
+}
+
+type Status = 'SCANNED' | 'APPLYING' | 'APPLIED' | 'UNDOING' | 'UNDONE';
+
+interface SyncListItem {
+  _id: string;
+  status: Status;
+  scannedAt: string;
+  scannedBy?: Actor;
+  turncash?: { revision: number | null };
+  summary: Summary;
+  applied?: { at: string; by?: Actor; count: number };
+  undone?: { at: string; by?: Actor; restored: number };
+}
+
+interface Sync extends SyncListItem {
+  turncash: { revision: number | null; brandPages: number; modelsOnPages: number; phones: number; variants: number; hidden: string[]; noPrice: string[] };
+  changes: Change[];
+  turncashOnlyModels: Array<{ brandName: string; model: string; url?: string; variants: Array<{ variant: string; price: number }> }>;
+  turncashOnlyVariants: Array<{ brandName: string; modelName: string; variant: string; price: number; url?: string }>;
+  ourModelsNotOnTurncash: Array<{ brandName: string; modelName: string }>;
+  ourVariantsNotOnTurncash: Array<{ brandName: string; modelName: string; variant: string }>;
+  nameDifferences: Array<{ ours: string; turncash: string }>;
+  applied?: {
+    at: string;
+    by?: Actor;
+    count: number;
+    skipped: Array<{ variantId: string; modelName: string; variant: string; reason: string }>;
+    models: Array<{ modelId: string; variants: Array<{ variantId: string; priceBefore: number; priceAfter: number }> }>;
+  };
+  undone?: { at: string; by?: Actor; restored: number; skipped: Array<{ modelName: string; reason: string }> };
+}
+
+const inr = (n: number) => `₹${(Number(n) || 0).toLocaleString('en-IN')}`;
+const when = (d?: string) =>
+  d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+const errorText = (err: unknown, fallback: string) => (err as any)?.response?.data?.message || fallback;
+const PAGE_SIZE = 50;
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
+/** Turncash's name is worth showing only when it's really spelled differently ("Xiaomi Mi 14" vs "Xiaomi 14"). */
+const spelledDifferently = (ours: string, theirs: string, brand: string) => {
+  const key = (s: string) => {
+    const lower = s.toLowerCase();
+    const b = brand.toLowerCase();
+    return (lower.startsWith(`${b} `) ? lower.slice(b.length + 1) : lower).replace(/[^a-z0-9]/g, '');
+  };
+  return key(ours) !== key(theirs);
+};
+
+type Tab = 'all' | 'higher' | 'lower';
+
+/**
+ * Turncash Price Check: reads turncash.in live (each scan), compares every phone variant's top
+ * price with ours and lets the admin set the chosen ones to Turncash's. Every update can be undone.
+ */
+export const TurncashPriceCheckPage: React.FC = () => {
+  const queryClient = useQueryClient();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>('all');
+  const [brand, setBrand] = useState('');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [confirm, setConfirm] = useState<'apply' | 'undo' | null>(null);
+  const [showMore, setShowMore] = useState(false);
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+
+  const history = useQuery<{ data: SyncListItem[]; meta: { scanValidMinutes: number } }>({
+    queryKey: ['turncash-syncs'],
+    queryFn: async () => (await apiClient.get('/pricing/turncash/syncs')).data,
+  });
+  const currentId = selectedId ?? history.data?.data[0]?._id ?? null;
+  const validMinutes = history.data?.meta.scanValidMinutes ?? 60;
+
+  const detail = useQuery<{ data: Sync }>({
+    queryKey: ['turncash-sync', currentId],
+    queryFn: async () => (await apiClient.get(`/pricing/turncash/syncs/${currentId}`)).data,
+    enabled: Boolean(currentId),
+  });
+  const sync = detail.data?.data;
+
+  // A new scan starts with every difference ticked; the admin unticks what to keep
+  useEffect(() => {
+    setPicked(new Set(sync?.status === 'SCANNED' ? sync.changes.map((c) => c.variantId) : []));
+    setPage(1);
+  }, [sync?._id, sync?.status]);
+
+  const showSync = (data: Sync) => {
+    queryClient.setQueryData(['turncash-sync', data._id], { data });
+    queryClient.invalidateQueries({ queryKey: ['turncash-syncs'] });
+    setSelectedId(data._id);
+  };
+
+  const scan = useMutation({
+    mutationFn: async () => (await apiClient.post('/pricing/turncash/scan')).data.data as Sync,
+    onSuccess: (data) => {
+      setTab('all');
+      setBrand('');
+      setSearch('');
+      showSync(data);
+    },
+  });
+  const apply = useMutation({
+    mutationFn: async () => (await apiClient.post(`/pricing/turncash/syncs/${sync!._id}/apply`, { variantIds: [...picked] })).data.data as Sync,
+    onSuccess: (data) => {
+      setConfirm(null);
+      showSync(data);
+      queryClient.invalidateQueries({ queryKey: ['admin-models-list'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-models'] });
+    },
+  });
+  const undo = useMutation({
+    mutationFn: async () => (await apiClient.post(`/pricing/turncash/syncs/${sync!._id}/undo`)).data.data as Sync,
+    onSuccess: (data) => {
+      setConfirm(null);
+      showSync(data);
+      queryClient.invalidateQueries({ queryKey: ['admin-models-list'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-models'] });
+    },
+  });
+
+  const ageMinutes = sync ? Math.floor((now - new Date(sync.scannedAt).getTime()) / 60_000) : 0;
+  const editable = sync?.status === 'SCANNED';
+  const stale = editable && ageMinutes >= validMinutes;
+
+  const brands = useMemo(() => [...new Set((sync?.changes || []).map((c) => c.brandName))].sort(), [sync]);
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (sync?.changes || []).filter(
+      (c) =>
+        (tab === 'all' || (tab === 'higher' ? c.turncashPrice > c.ourPrice : c.turncashPrice < c.ourPrice)) &&
+        (!brand || c.brandName === brand) &&
+        (!q || `${c.brandName} ${c.modelName} ${c.variant} ${c.turncashModel}`.toLowerCase().includes(q))
+    );
+  }, [sync, tab, brand, search]);
+  useEffect(() => setPage(1), [tab, brand, search]);
+  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const pageRows = rows.slice((Math.min(page, pageCount) - 1) * PAGE_SIZE, Math.min(page, pageCount) * PAGE_SIZE);
+
+  const pickedChanges = (sync?.changes || []).filter((c) => picked.has(c.variantId));
+  const goingUp = pickedChanges.filter((c) => c.turncashPrice > c.ourPrice).length;
+  const allShownPicked = rows.length > 0 && rows.every((c) => picked.has(c.variantId));
+
+  const toggle = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const toggleShown = () =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      for (const c of rows) {
+        if (allShownPicked) next.delete(c.variantId);
+        else next.add(c.variantId);
+      }
+      return next;
+    });
+
+  const appliedIds = useMemo(() => {
+    const set = new Map<string, number>();
+    for (const m of sync?.applied?.models || []) for (const v of m.variants) if (v.priceBefore !== v.priceAfter) set.set(v.variantId, v.priceAfter);
+    return set;
+  }, [sync]);
+  const skippedById = useMemo(() => new Map((sync?.applied?.skipped || []).map((s) => [s.variantId, s.reason])), [sync]);
+
+  return (
+    <div className="space-y-6">
+      {/* Title */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            <Scale className="w-6 h-6 text-emerald-600" /> Turncash Price Check
+          </h1>
+          <p className="text-xs text-slate-500 mt-1 max-w-2xl">
+            Each scan reads turncash.in at that moment and compares the top-condition price of every phone variant with ours. Nothing changes on
+            the website until you choose prices and click Update, and every update can be undone.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => scan.mutate()}
+          disabled={scan.isPending}
+          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-bold shadow-sm hover:bg-emerald-700 disabled:opacity-70 whitespace-nowrap shrink-0"
+        >
+          {scan.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+          {scan.isPending ? 'Reading turncash.in…' : 'Scan Turncash now'}
+        </button>
+      </div>
+
+      {scan.isPending && (
+        <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-600 flex items-center gap-2" role="status">
+          <Loader2 className="w-4 h-4 animate-spin text-emerald-600" /> Reading Turncash’s current prices for every phone and checking them against their brand pages. This
+          usually takes under a minute.
+        </div>
+      )}
+      {scan.isError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-700 flex items-start gap-2 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300" role="alert">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> {errorText(scan.error, 'The scan failed. Nothing was changed. Please try again.')}
+        </div>
+      )}
+
+      {!currentId && !history.isLoading && !scan.isPending && (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+          <Scale className="w-8 h-8 mx-auto text-slate-300 mb-2" />
+          No scans yet. Click <b>Scan Turncash now</b> to compare all phone prices.
+        </div>
+      )}
+
+      {currentId && detail.isLoading && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-xs text-slate-400">
+          <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2" /> Loading scan…
+        </div>
+      )}
+
+      {sync && (
+        <>
+          {/* What this scan is */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-3 text-xs text-slate-600">
+            <div className="flex-1">
+              <p className="text-sm font-bold text-slate-900">
+                Scan of {when(sync.scannedAt)}
+                {sync.scannedBy?.name ? <span className="font-medium text-slate-500"> · by {sync.scannedBy.name}</span> : null}
+              </p>
+              <p className="mt-0.5">
+                Read {sync.turncash.phones.toLocaleString('en-IN')} phones ({sync.turncash.variants.toLocaleString('en-IN')} variants) from turncash.in
+                {sync.turncash.revision != null ? `, price list revision ${sync.turncash.revision}` : ''}. All {sync.turncash.modelsOnPages.toLocaleString('en-IN')} phones on
+                their {sync.turncash.brandPages} brand pages were found in their prices.
+              </p>
+            </div>
+            <StatusPill sync={sync} />
+          </div>
+
+          {stale && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800 flex items-start gap-2 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300" role="alert">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              This scan is {ageMinutes} minutes old and Turncash may have changed their prices since. Scan again before updating.
+            </div>
+          )}
+
+          {sync.status === 'APPLIED' && sync.applied && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-800 flex flex-col sm:flex-row sm:items-center gap-3 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300" role="status">
+              <div className="flex-1 flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                <div>
+                  <b>
+                    {sync.applied.count} price{sync.applied.count === 1 ? '' : 's'} updated to Turncash’s
+                  </b>{' '}
+                  on {when(sync.applied.at)}
+                  {sync.applied.by?.name ? ` by ${sync.applied.by.name}` : ''}. The website and app show them now.
+                  {sync.applied.skipped.length > 0 && (
+                    <span className="block mt-1 text-amber-800">
+                      {sync.applied.skipped.length} left as they were because they were edited after the scan (marked below).
+                    </span>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirm('undo')}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-emerald-300 bg-white text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+              >
+                <Undo2 className="w-3.5 h-3.5" /> Undo this update
+              </button>
+            </div>
+          )}
+
+          {sync.status === 'UNDONE' && sync.undone && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700 flex items-start gap-2" role="status">
+              <Undo2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <div>
+                Undone on {when(sync.undone.at)}
+                {sync.undone.by?.name ? ` by ${sync.undone.by.name}` : ''}: {sync.undone.restored} price{sync.undone.restored === 1 ? '' : 's'} put back.
+                {sync.undone.skipped.length > 0 && (
+                  <span className="block mt-1">
+                    Left as they are (re-priced after the update): {sync.undone.skipped.map((s) => s.modelName).join(', ')}.
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Totals */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <Stat label="Variants compared" value={sync.summary.compared} />
+            <Stat label="Same as Turncash" value={sync.summary.same} tone="emerald" />
+            <Stat label="Turncash pays more (ours lower)" value={sync.summary.turncashHigher} tone="sky" icon={<ArrowUpRight className="w-3.5 h-3.5" />} />
+            <Stat label="Turncash pays less (ours higher)" value={sync.summary.turncashLower} tone="rose" icon={<ArrowDownRight className="w-3.5 h-3.5" />} />
+          </div>
+
+          {/* Filters */}
+          <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center gap-3">
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              {(
+                [
+                  ['all', `All differences (${sync.summary.different})`],
+                  ['higher', `Turncash pays more (${sync.summary.turncashHigher})`],
+                  ['lower', `Turncash pays less (${sync.summary.turncashLower})`],
+                ] as Array<[Tab, string]>
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setTab(id)}
+                  aria-pressed={tab === id}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
+                    tab === id ? 'bg-[#0f172a] text-white dark:bg-amber-400 dark:text-black' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-1 flex-col sm:flex-row gap-2 lg:justify-end">
+              <select
+                value={brand}
+                onChange={(e) => setBrand(e.target.value)}
+                aria-label="Brand"
+                className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+              >
+                <option value="">All brands</option>
+                {brands.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+              <div className="relative sm:w-64">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search brand, phone or variant"
+                  aria-label="Search phone or variant"
+                  className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Differences */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50/80 text-slate-600 font-semibold uppercase tracking-wider border-b border-slate-200">
+                  <tr>
+                    {editable && (
+                      <th className="px-4 py-3 w-10">
+                        <input type="checkbox" checked={allShownPicked} onChange={toggleShown} aria-label="Choose all shown" className="h-4 w-4 accent-emerald-600" />
+                      </th>
+                    )}
+                    <th className="px-4 py-3">Phone</th>
+                    <th className="px-4 py-3">Variant</th>
+                    <th className="px-4 py-3 text-right">Our price</th>
+                    <th className="px-4 py-3 text-right">Turncash price</th>
+                    <th className="px-4 py-3 text-right">Difference</th>
+                    <th className="px-4 py-3">{editable ? 'Turncash' : 'Result'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {pageRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-6 py-12 text-center text-slate-400">
+                        {sync.changes.length === 0 ? 'Every price is the same as Turncash’s.' : 'No differences match your filters.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    pageRows.map((c) => {
+                      const diff = c.turncashPrice - c.ourPrice;
+                      const isPicked = picked.has(c.variantId);
+                      return (
+                        <tr
+                          key={c.variantId}
+                          onClick={editable ? () => toggle(c.variantId) : undefined}
+                          className={`${editable ? 'cursor-pointer' : ''} ${isPicked ? 'bg-emerald-50/40 dark:bg-emerald-950/40' : ''} hover:bg-slate-50`}
+                        >
+                          {editable && (
+                            <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
+                              <input
+                                type="checkbox"
+                                checked={isPicked}
+                                onChange={() => toggle(c.variantId)}
+                                aria-label={`Update ${c.modelName} ${c.variant}`}
+                                className="h-4 w-4 accent-emerald-600"
+                              />
+                            </td>
+                          )}
+                          <td className="px-4 py-2.5">
+                            <div className="font-semibold text-slate-900">{c.modelName}</div>
+                            <div className="text-[11px] text-slate-500">
+                              {c.brandName}
+                              {spelledDifferently(c.modelName, c.turncashModel, c.brandName) ? ` · Turncash calls it ${c.turncashModel}` : ''}
+                            </div>
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-slate-700 whitespace-nowrap">{c.variant}</td>
+                          <td className="px-4 py-2.5 text-right font-mono text-slate-700">{inr(c.ourPrice)}</td>
+                          <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">{inr(c.turncashPrice)}</td>
+                          <td className={`px-4 py-2.5 text-right font-mono font-bold whitespace-nowrap ${diff > 0 ? 'text-sky-700' : 'text-rose-700'}`}>
+                            {diff > 0 ? '+' : '−'}
+                            {inr(Math.abs(diff))}
+                          </td>
+                          <td className="px-4 py-2.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                            {editable ? (
+                              c.url ? (
+                                <a href={c.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-900">
+                                  <ExternalLink className="w-3.5 h-3.5" /> Open
+                                </a>
+                              ) : null
+                            ) : appliedIds.has(c.variantId) ? (
+                              <span className={`font-semibold ${sync.status === 'UNDONE' ? 'text-slate-500' : 'text-emerald-700'}`}>
+                                {sync.status === 'UNDONE' ? 'Updated, then undone' : 'Updated'}
+                              </span>
+                            ) : skippedById.has(c.variantId) ? (
+                              <span className="font-semibold text-amber-700">Left: {skippedById.get(c.variantId)!.toLowerCase()}</span>
+                            ) : (
+                              <span className="text-slate-400">Not chosen</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {pageCount > 1 && (
+              <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs">
+                <span className="text-slate-500">
+                  {(Math.min(page, pageCount) - 1) * PAGE_SIZE + 1}–{Math.min(Math.min(page, pageCount) * PAGE_SIZE, rows.length)} of {rows.length}
+                </span>
+                <div className="flex gap-2">
+                  <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold disabled:opacity-40">
+                    Previous
+                  </button>
+                  <button type="button" disabled={page >= pageCount} onClick={() => setPage(page + 1)} className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold disabled:opacity-40">
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* What wasn't compared */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs">
+            <button type="button" onClick={() => setShowMore(!showMore)} className="w-full flex items-center gap-2 px-4 py-3 text-left text-xs font-bold text-slate-800">
+              {showMore ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+              Not compared: {plural(sync.summary.turncashOnlyModels, 'Turncash phone', 'Turncash phones')} we don’t list,{' '}
+              {plural(sync.summary.turncashOnlyVariants, 'variant', 'variants')} we don’t list, {plural(sync.summary.ourModelsNotOnTurncash, 'of our phones', 'of our phones')} and{' '}
+              {plural(sync.summary.ourVariantsNotOnTurncash, 'of our variants', 'of our variants')} Turncash doesn’t price
+            </button>
+            {showMore && (
+              <div className="border-t border-slate-100 p-4 grid gap-4 md:grid-cols-2 text-xs text-slate-700">
+                <InfoList
+                  title="On Turncash, not in our catalogue"
+                  items={sync.turncashOnlyModels.map((m) => `${m.model}: ${m.variants.map((v) => `${v.variant} ${inr(v.price)}`).join(', ')}`)}
+                />
+                <InfoList title="Variants Turncash has, we don’t" items={sync.turncashOnlyVariants.map((v) => `${v.modelName} ${v.variant}: ${inr(v.price)}`)} />
+                <InfoList title="Our phones Turncash doesn’t price" items={sync.ourModelsNotOnTurncash.map((m) => `${m.brandName}: ${m.modelName}`)} />
+                <InfoList title="Our variants Turncash doesn’t price" items={sync.ourVariantsNotOnTurncash.map((v) => `${v.modelName} ${v.variant}`)} />
+                <InfoList title="Hidden on Turncash (not for sale there)" items={sync.turncash.hidden} />
+                <InfoList title="Same phone, spelled differently (paired)" items={sync.nameDifferences.map((d) => `${d.ours} = ${d.turncash}`)} />
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* Earlier scans */}
+      {(history.data?.data.length ?? 0) > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-100 text-xs font-bold text-slate-800 flex items-center gap-2">
+            <History className="w-4 h-4 text-slate-400" /> Scans and updates
+          </div>
+          <ul className="divide-y divide-slate-100 text-xs">
+            {history.data!.data.map((s) => (
+              <li key={s._id}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(s._id)}
+                  className={`w-full flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-left hover:bg-slate-50 ${s._id === currentId ? 'bg-slate-50' : ''}`}
+                >
+                  <span className="font-semibold text-slate-900 w-36">{when(s.scannedAt)}</span>
+                  <span className="text-slate-500 flex-1 min-w-[10rem]">
+                    {s.summary.different.toLocaleString('en-IN')} different of {s.summary.compared.toLocaleString('en-IN')}
+                    {s.scannedBy?.name ? ` · ${s.scannedBy.name}` : ''}
+                  </span>
+                  <StatusPill sync={s} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Update bar */}
+      {sync && editable && (
+        <div className="sticky bottom-4 z-20 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-lg">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 justify-between">
+            <p className="text-xs text-slate-600">
+              <b className="text-slate-900">{picked.size}</b> of {sync.changes.length} chosen
+              {picked.size > 0 ? ` · ${goingUp} go up, ${picked.size - goingUp} go down` : ''}
+            </p>
+            <button
+              type="button"
+              onClick={() => setConfirm('apply')}
+              disabled={picked.size === 0 || stale}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 disabled:opacity-50"
+            >
+              <CheckCircle2 className="w-4 h-4" /> Update {picked.size} price{picked.size === 1 ? '' : 's'} to Turncash’s
+            </button>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={confirm === 'apply'}
+        title={`Update ${picked.size} price${picked.size === 1 ? '' : 's'} to Turncash’s?`}
+        message={
+          <>
+            {goingUp} will go up and {picked.size - goingUp} will go down. The website and app use the new prices straight away; quotes customers already
+            booked keep their price. A price edited since this scan is left as it is. You can undo this update.
+          </>
+        }
+        confirmLabel="Update prices"
+        busy={apply.isPending}
+        error={apply.isError ? errorText(apply.error, 'Couldn’t update the prices. Nothing was changed.') : null}
+        onConfirm={() => apply.mutate()}
+        onCancel={() => {
+          setConfirm(null);
+          apply.reset();
+        }}
+      />
+      <ConfirmDialog
+        open={confirm === 'undo'}
+        title="Undo this update?"
+        message="Puts back the prices this update changed. A phone re-priced after the update is left as it is."
+        confirmLabel="Undo update"
+        danger
+        busy={undo.isPending}
+        error={undo.isError ? errorText(undo.error, 'Couldn’t undo the update. Please try again.') : null}
+        onConfirm={() => undo.mutate()}
+        onCancel={() => {
+          setConfirm(null);
+          undo.reset();
+        }}
+      />
+    </div>
+  );
+};
+
+const Stat: React.FC<{ label: string; value: number; tone?: 'emerald' | 'sky' | 'rose'; icon?: React.ReactNode }> = ({ label, value, tone, icon }) => {
+  const color = tone === 'emerald' ? 'text-emerald-700' : tone === 'sky' ? 'text-sky-700' : tone === 'rose' ? 'text-rose-700' : 'text-slate-900';
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+      <p className={`text-xs flex items-center gap-1 ${tone ? color : 'text-slate-500'}`}>
+        {icon} {label}
+      </p>
+      <p className={`text-2xl font-extrabold mt-1 ${color}`}>{(value ?? 0).toLocaleString('en-IN')}</p>
+    </div>
+  );
+};
+
+const StatusPill: React.FC<{ sync: SyncListItem }> = ({ sync }) => {
+  const map: Record<Status, [string, string]> = {
+    SCANNED: ['Scanned · not applied', 'bg-slate-100 text-slate-700'],
+    APPLYING: ['Updating…', 'bg-amber-100 text-amber-800'],
+    APPLIED: [`${sync.applied?.count ?? 0} prices updated`, 'bg-emerald-100 text-emerald-800'],
+    UNDOING: ['Undoing…', 'bg-amber-100 text-amber-800'],
+    UNDONE: ['Update undone', 'bg-slate-200 text-slate-700'],
+  };
+  const [label, cls] = map[sync.status] || map.SCANNED;
+  return <span className={`inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap ${cls}`}>{label}</span>;
+};
+
+const InfoList: React.FC<{ title: string; items: string[] }> = ({ title, items }) => (
+  <div>
+    <p className="font-bold text-slate-900 mb-1">
+      {title} ({items.length})
+    </p>
+    {items.length === 0 ? (
+      <p className="text-slate-400">None</p>
+    ) : (
+      <ul className="max-h-48 overflow-y-auto space-y-0.5 text-slate-600 pr-2">
+        {items.map((t, i) => (
+          <li key={i}>{t}</li>
+        ))}
+      </ul>
+    )}
+  </div>
+);

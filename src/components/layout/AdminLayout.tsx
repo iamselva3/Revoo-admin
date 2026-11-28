@@ -16,6 +16,7 @@ import {
   ShoppingBag,
   Users,
   ClipboardCheck,
+  Scale,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ThemeToggle } from '../common/ThemeToggle';
@@ -32,6 +33,7 @@ export const AdminLayout: React.FC = () => {
     { to: '/catalogue', label: 'Selling Models (Buyback)', icon: Smartphone },
     { to: '/buy-inventory', label: 'Buy Phones (Certified Store)', icon: ShoppingBag },
     { to: '/pricing', label: 'Pricing Engine', icon: Tag },
+    { to: '/turncash-prices', label: 'Turncash Price Check', icon: Scale },
     { to: '/banners', label: 'Banners & Offers', icon: Image },
     { to: '/popups', label: 'App Launch Popup', icon: Flame },
     { to: '/invoices', label: 'Invoices & Orders', icon: Receipt },

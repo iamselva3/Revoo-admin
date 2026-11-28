@@ -10,6 +10,7 @@ import { BrandsPage } from './pages/catalogue/BrandsPage';
 import { BuyPhonesPage } from './pages/catalogue/BuyPhonesPage';
 import { EmployeesPage } from './pages/employees/EmployeesPage';
 import { PricingPage } from './pages/pricing/PricingPage';
+import { TurncashPriceCheckPage } from './pages/pricing/TurncashPriceCheckPage';
 import { BannersPage } from './pages/marketing/BannersPage';
 import { PopupsPage } from './pages/marketing/PopupsPage';
 import { InvoicesPage } from './pages/invoices/InvoicesPage';
@@ -59,6 +60,7 @@ export const App: React.FC = () => {
         <Route path="buy-inventory" element={<BuyPhonesPage />} />
         <Route path="catalogue/buy-phones" element={<BuyPhonesPage />} />
         <Route path="pricing" element={<PricingPage />} />
+        <Route path="turncash-prices" element={<TurncashPriceCheckPage />} />
         <Route path="banners" element={<BannersPage />} />
         <Route path="popups" element={<PopupsPage />} />
         <Route path="invoices" element={<InvoicesPage />} />

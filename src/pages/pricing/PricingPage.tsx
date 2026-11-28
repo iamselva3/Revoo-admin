@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, ChevronLeft, ChevronRight, Search, Smartphone, Tag } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { CheckCircle2, ChevronLeft, ChevronRight, Scale, Search, Smartphone, Tag } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { SmartphoneModel } from '../../types';
 import { resolveImageUrl } from '../../utils/assetUrl';
@@ -74,11 +75,19 @@ export const PricingPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Title */}
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-          <Tag className="w-6 h-6 text-emerald-600" /> Pricing Engine
-        </h1>
-        <p className="text-xs text-slate-500 mt-1">Click a model to see and change how its buyback price is worked out.</p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            <Tag className="w-6 h-6 text-emerald-600" /> Pricing Engine
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">Click a model to see and change how its buyback price is worked out.</p>
+        </div>
+        <Link
+          to="/turncash-prices"
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50"
+        >
+          <Scale className="w-4 h-4 text-emerald-600" /> Compare prices with Turncash
+        </Link>
       </div>
 
       {toast && (
