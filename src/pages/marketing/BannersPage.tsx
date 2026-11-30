@@ -5,7 +5,7 @@ import { apiClient } from '../../api/client';
 import { resolveImageUrl } from '../../utils/assetUrl';
 import { uploadImageFile } from '../../utils/uploadImage';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
-import { BANNER_RATIO, BannerPhotoAdjuster, ImageAdjust } from '../../components/banners/BannerPhotoAdjuster';
+import { BannerPhotoAdjuster, ImageAdjust } from '../../components/banners/BannerPhotoAdjuster';
 
 interface Banner {
   _id: string;
@@ -32,20 +32,22 @@ interface Banner {
 
 const EMPTY_BANNER_MESSAGE = 'Add a banner photo, or a title for a text banner.';
 
-/** Banner photos are wide, the same shape in the app and on the website */
-const PHOTO_HINT = 'JPEG, PNG or WebP · best size 1200 × 520 px (wide, about 7 : 3)';
+/** Banner photos are displayed full and uncropped on the website & app */
+const PHOTO_HINT = 'JPEG, PNG or WebP · full uploaded image shown without cropping';
 
 const gradient = (c1?: string, c2?: string) => `linear-gradient(135deg, ${c1 || '#059669'}, ${c2 || '#022C22'})`;
 
-/** What the app and the website show for a banner: the photo on its own, or the colours and text. */
+/** What the app and the website show for a banner: the photo in full, or the colours and text. */
 const BannerVisual: React.FC<{ banner: Partial<Banner>; size?: 'sm' | 'md' }> = ({ banner: b, size = 'md' }) => {
   if (b.imageUrl) {
     return (
-      <img
-        src={resolveImageUrl(b.imageUrl)}
-        alt={b.title || 'Banner photo'}
-        className="w-full aspect-[7/3] object-cover bg-slate-100"
-      />
+      <div className="w-full bg-slate-950/5 flex items-center justify-center overflow-hidden">
+        <img
+          src={resolveImageUrl(b.imageUrl)}
+          alt={b.title || 'Banner photo'}
+          className={`w-full h-auto object-contain ${size === 'sm' ? 'max-h-40' : 'max-h-56'}`}
+        />
+      </div>
     );
   }
   const small = size === 'sm';
@@ -189,22 +191,14 @@ export const BannersPage: React.FC = () => {
     }
     setUploading(true);
     try {
-      // The photo as uploaded is kept as the original; "Adjust" saves a framed copy as the banner
-      const url = await uploadImageFile(file, 'banners', { name: formValues.title || 'banner', maxDim: 1600 });
+      // Keep the full uploaded photo as-is without forcing any 7:3 crop or blur padding.
+      const url = await uploadImageFile(file, 'banners', { name: formValues.title || 'banner', maxDim: 2000 });
       setFormValues((prev) => ({ ...prev, imageUrl: url, sourceImageUrl: url, imageAdjust: null }));
       const blobUrl = URL.createObjectURL(file);
       setLocalPhoto((prev) => {
         if (prev) URL.revokeObjectURL(prev.blobUrl);
         return { blobUrl, storedUrl: url };
       });
-      // Not banner-shaped (7 : 3)? Open "Adjust" straight away so it can be framed
-      const ratio = await new Promise<number>((resolve) => {
-        const probe = new Image();
-        probe.onload = () => resolve(probe.naturalWidth / probe.naturalHeight);
-        probe.onerror = () => resolve(BANNER_RATIO);
-        probe.src = blobUrl;
-      });
-      if (Math.abs(ratio / BANNER_RATIO - 1) > 0.03) setAdjusting(true);
     } catch (err: any) {
       setFormError(err?.message || 'Banner photo upload failed. Please try again.');
     } finally {
@@ -221,7 +215,7 @@ export const BannersPage: React.FC = () => {
 
   const applyAdjust = async ({ blob, adjust }: { blob: Blob; adjust: ImageAdjust }) => {
     const file = new File([blob], `banner.${blob.type === 'image/jpeg' ? 'jpg' : 'webp'}`, { type: blob.type });
-    const url = await uploadImageFile(file, 'banners', { name: formValues.title || 'banner', maxDim: 1600 });
+    const url = await uploadImageFile(file, 'banners', { name: formValues.title || 'banner', maxDim: 2000 });
     setFormValues((prev) => ({ ...prev, sourceImageUrl: prev.sourceImageUrl || prev.imageUrl, imageUrl: url, imageAdjust: adjust }));
     setAdjusting(false);
   };
@@ -410,8 +404,8 @@ export const BannersPage: React.FC = () => {
                     >
                       {hasPhoto ? (
                         <div className="p-2 space-y-2">
-                          <div className="rounded-lg overflow-hidden border border-slate-200 bg-white">
-                            <img src={resolveImageUrl(formValues.imageUrl)} alt="Banner photo" className="w-full aspect-[7/3] object-cover" />
+                          <div className="rounded-lg overflow-hidden border border-slate-200 bg-white flex items-center justify-center">
+                            <img src={resolveImageUrl(formValues.imageUrl)} alt="Banner photo" className="w-full h-auto max-h-56 object-contain" />
                           </div>
                           <div className="flex items-center justify-between gap-2 px-1">
                             <span className="text-[11px] text-slate-500">
