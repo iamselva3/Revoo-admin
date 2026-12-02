@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2, Edit2, CheckCircle2, XCircle, Smartphone, Flame, ShoppingBag, Upload, X, Loader2, ImagePlus, AlertCircle, Crop } from 'lucide-react';
+import { Plus, Trash2, Edit2, CheckCircle2, XCircle, Smartphone, Flame, ShoppingBag, Upload, X, Loader2, ImagePlus, AlertCircle, Crop, Clock, Images } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { resolveImageUrl } from '../../utils/assetUrl';
 import { uploadImageFile } from '../../utils/uploadImage';
@@ -81,6 +81,11 @@ export const BannersPage: React.FC = () => {
   // "Adjust" window, and the photo just uploaded in this session (opened from the computer, full size)
   const [adjusting, setAdjusting] = useState(false);
   const [localPhoto, setLocalPhoto] = useState<{ blobUrl: string; storedUrl: string } | null>(null);
+  const bulkInputRef = useRef<HTMLInputElement | null>(null);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
+  const [bulkError, setBulkError] = useState<string | null>(null);
+  const [swipeSecondsInput, setSwipeSecondsInput] = useState<string>('5');
+  const [swipeFeedback, setSwipeFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   const blankForm = (order = 1) => ({
     tag: '',
@@ -102,9 +107,37 @@ export const BannersPage: React.FC = () => {
   });
   const [formValues, setFormValues] = useState(blankForm());
 
-  const { data: banners, isLoading } = useQuery<Banner[]>({
+  const { data: bannerPayload, isLoading } = useQuery<{ banners: Banner[]; autoSwipeSeconds: number }>({
     queryKey: ['admin-banners'],
-    queryFn: async () => (await apiClient.get('/catalogue/admin/banners')).data.data,
+    queryFn: async () => {
+      const res = await apiClient.get('/catalogue/admin/banners');
+      return {
+        banners: res.data?.data || [],
+        autoSwipeSeconds: typeof res.data?.settings?.autoSwipeSeconds === 'number' ? res.data.settings.autoSwipeSeconds : 5,
+      };
+    },
+  });
+
+  const banners = bannerPayload?.banners;
+  const savedSwipeSeconds = bannerPayload?.autoSwipeSeconds ?? 5;
+
+  useEffect(() => {
+    setSwipeSecondsInput(String(savedSwipeSeconds));
+  }, [savedSwipeSeconds]);
+
+  const settingsMutation = useMutation({
+    mutationFn: async (autoSwipeSeconds: number) =>
+      (await apiClient.put('/catalogue/admin/banners/settings', { autoSwipeSeconds })).data,
+    onSuccess: (res: any) => {
+      queryClient.invalidateQueries({ queryKey: ['admin-banners'] });
+      setSwipeFeedback({ kind: 'ok', text: res?.message || 'Saved.' });
+    },
+    onError: (err: any) => {
+      setSwipeFeedback({
+        kind: 'err',
+        text: err?.response?.data?.message || 'Could not update auto-swipe interval.',
+      });
+    },
   });
 
   const saveMutation = useMutation({
@@ -242,6 +275,55 @@ export const BannersPage: React.FC = () => {
     saveMutation.mutate(formValues);
   };
 
+  const handleBulkUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const images = files.filter((f) => f.type.startsWith('image/'));
+    if (images.length === 0) {
+      setBulkError('Please choose image files (JPEG, PNG or WebP).');
+      return;
+    }
+
+    setBulkError(null);
+    setBulkProgress({ done: 0, total: images.length });
+    const baseOrder = (banners?.reduce((m, b) => Math.max(m, b.displayOrder || 0), 0) || 0) + 1;
+
+    try {
+      for (let i = 0; i < images.length; i++) {
+        const file = images[i];
+        const url = await uploadImageFile(file, 'banners', { name: `banner-${baseOrder + i}`, maxDim: 2000 });
+        await apiClient.post('/catalogue/admin/banners', {
+          imageUrl: url,
+          sourceImageUrl: url,
+          linkUrl: '/catalogue/brands',
+          isActive: true,
+          displayOrder: baseOrder + i,
+        });
+        setBulkProgress({ done: i + 1, total: images.length });
+      }
+      queryClient.invalidateQueries({ queryKey: ['admin-banners'] });
+    } catch (err: any) {
+      setBulkError(err?.response?.data?.message || err?.message || 'Some banner photos could not be uploaded.');
+    } finally {
+      setBulkProgress(null);
+    }
+  };
+
+  const handleSaveSwipeSeconds = (val?: number) => {
+    setSwipeFeedback(null);
+    const num = val ?? Number(swipeSecondsInput);
+    if (!Number.isFinite(num) || num < 0 || num > 60 || (num > 0 && num < 1)) {
+      setSwipeFeedback({ kind: 'err', text: 'Enter 1–60 seconds (or 0 for manual only).' });
+      return;
+    }
+    const clean = Math.round(num * 10) / 10;
+    setSwipeSecondsInput(String(clean));
+    settingsMutation.mutate(clean);
+  };
+
+  const activeCarouselCount = banners?.filter((b) => b.isActive && !b.isPopupModal).length || 0;
   const hasPhoto = Boolean(formValues.imageUrl.trim());
 
   return (
@@ -255,14 +337,108 @@ export const BannersPage: React.FC = () => {
             section. Upload a photo, or write a text banner.
           </p>
         </div>
-        <button
-          onClick={handleOpenAdd}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-semibold hover:bg-emerald-700 transition-colors shadow-sm"
-        >
-          <Plus className="w-4 h-4" />
-          <span>New Banner / Modal</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <input
+            ref={bulkInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            onChange={handleBulkUpload}
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={Boolean(bulkProgress)}
+            onClick={() => bulkInputRef.current?.click()}
+            className="inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-slate-300 text-slate-700 rounded-lg text-sm font-semibold hover:bg-slate-50 disabled:opacity-60 transition-colors shadow-sm"
+          >
+            {bulkProgress ? <Loader2 className="w-4 h-4 animate-spin text-emerald-600" /> : <Images className="w-4 h-4 text-emerald-600" />}
+            <span>{bulkProgress ? `Uploading ${bulkProgress.done}/${bulkProgress.total}…` : 'Add Multiple Photos'}</span>
+          </button>
+          <button
+            onClick={handleOpenAdd}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-semibold hover:bg-emerald-700 transition-colors shadow-sm"
+          >
+            <Plus className="w-4 h-4" />
+            <span>New Banner / Modal</span>
+          </button>
+        </div>
       </div>
+
+      {/* Auto-swipe carousel timing control */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+            <Clock className="w-4 h-4" />
+          </div>
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">Banner Auto-Swipe Speed</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {activeCarouselCount >= 2
+                ? `${activeCarouselCount} active banners live — website and mobile app swipe right every ${savedSwipeSeconds === 0 ? 'manual click (auto-swipe paused)' : `${savedSwipeSeconds}s`}.`
+                : 'When 2 or more active banners are live, the website & mobile app automatically swipe right at this speed.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {[3, 5, 8, 10, 0].map((sec) => {
+            const active = Number(swipeSecondsInput) === sec;
+            return (
+              <button
+                key={sec}
+                type="button"
+                disabled={settingsMutation.isPending}
+                onClick={() => handleSaveSwipeSeconds(sec)}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                  active
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {sec === 0 ? 'Off (Manual)' : `${sec}s`}
+              </button>
+            );
+          })}
+
+          <div className="flex items-center gap-1.5 ml-1">
+            <input
+              type="number"
+              min={0}
+              max={60}
+              step={1}
+              value={swipeSecondsInput}
+              onChange={(e) => {
+                setSwipeFeedback(null);
+                setSwipeSecondsInput(e.target.value);
+              }}
+              aria-label="Auto-swipe interval in seconds"
+              className="w-16 text-xs font-semibold p-2 border border-slate-300 rounded-lg text-center"
+            />
+            <span className="text-xs text-slate-500 font-medium">sec</span>
+            <button
+              type="button"
+              disabled={settingsMutation.isPending}
+              onClick={() => handleSaveSwipeSeconds()}
+              className="px-3 py-2 bg-slate-900 text-white text-xs font-semibold rounded-lg hover:bg-slate-800 disabled:opacity-50 transition-colors"
+            >
+              {settingsMutation.isPending ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+
+          {swipeFeedback && (
+            <span className={`text-xs font-medium ${swipeFeedback.kind === 'ok' ? 'text-emerald-700' : 'text-red-600'}`}>
+              {swipeFeedback.text}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {bulkError && (
+        <p className="flex items-start gap-2 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-medium text-red-700">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-px" /> {bulkError}
+        </p>
+      )}
 
       {/* Grid of Banners */}
       {isLoading ? (
