@@ -239,6 +239,19 @@ export const RequestDetailPage: React.FC = () => {
     });
   };
 
+  const hasNoWarrantyDeduction = Boolean(
+    request.indicativeEstimate?.breakdown?.some((b) =>
+      b.component?.toLowerCase().includes('no valid warranty')
+    )
+  );
+  const isEffectiveWarrantyValid =
+    Boolean(request.declaredCondition?.basicQuestions?.hasValidWarranty) &&
+    request.declaredCondition?.hasValidBill !== false &&
+    !hasNoWarrantyDeduction;
+  const visibleSummaryGroups = (request.declaredCondition?.summary || []).filter(
+    (g: any) => g.title !== 'Warranty' || isEffectiveWarrantyValid
+  );
+
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
       {/* Back and Status Bar */}
@@ -350,7 +363,7 @@ export const RequestDetailPage: React.FC = () => {
                 <div className="text-[10px] text-slate-500 mt-0.5 flex items-center gap-1">
                   <span>Bill: {request.declaredCondition?.hasValidBill === false ? 'No Bill ✗' : 'Valid Bill ✓'}</span>
                   <span>•</span>
-                  <span>{request.declaredCondition?.basicQuestions?.hasValidWarranty ? 'In Warranty' : 'Out of Warranty'}</span>
+                  <span>{isEffectiveWarrantyValid ? 'In Warranty' : 'Out of Warranty'}</span>
                 </div>
               </div>
             </div>
@@ -371,11 +384,11 @@ export const RequestDetailPage: React.FC = () => {
             )}
 
             {/* DOFY Condition Assessment Summary */}
-            {request.declaredCondition?.summary && request.declaredCondition.summary.length > 0 && (
+            {visibleSummaryGroups.length > 0 && (
               <div className="mt-4 p-4 bg-slate-50 rounded-xl border border-slate-200/80 space-y-3">
                 <span className="font-bold text-slate-800 text-xs block">Customer Condition Assessment (DOFY):</span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  {request.declaredCondition.summary.map((g: any, i: number) => (
+                  {visibleSummaryGroups.map((g: any, i: number) => (
                     <div key={i} className="bg-white p-2.5 rounded-lg border border-slate-200/60 shadow-xs">
                       <p className="font-bold text-slate-700 text-[11px] mb-1">{g.title}:</p>
                       <ul className="list-disc pl-4 space-y-0.5 text-slate-600 text-[11px]">
