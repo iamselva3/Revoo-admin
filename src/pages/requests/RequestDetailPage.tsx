@@ -22,6 +22,9 @@ import {
   Star,
   Users,
   Check,
+  Printer,
+  X,
+  Mail,
 } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { BuybackRequest, DoorstepCheck, RequestStatus } from '../../types';
@@ -75,6 +78,11 @@ export const RequestDetailPage: React.FC = () => {
   const [returnTracking, setReturnTracking] = useState('');
   const [returnNotes, setReturnNotes] = useState('');
   const [manualStatus, setManualStatus] = useState<string>('SUBMITTED');
+  const [showInvoiceModal, setShowInvoiceModal] = useState(false);
+  const [collectionInvoiceNotice, setCollectionInvoiceNotice] = useState<{
+    invoiceNumber: string;
+    sentTo: string | null;
+  } | null>(null);
 
   const { data: request, isLoading } = useQuery<BuybackRequest>({
     queryKey: ['admin-request-detail', id],
@@ -129,9 +137,15 @@ export const RequestDetailPage: React.FC = () => {
       }
       return (await apiClient.post(endpoint, payload)).data;
     },
-    onSuccess: () => {
+    onSuccess: (resData: any) => {
       queryClient.invalidateQueries({ queryKey: ['admin-request-detail', id] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
+      if (resData?.invoiceNumber) {
+        setCollectionInvoiceNotice({
+          invoiceNumber: resData.invoiceNumber,
+          sentTo: resData.invoiceSentTo ?? null,
+        });
+      }
       setActiveModal(null);
     },
   });
@@ -272,6 +286,37 @@ export const RequestDetailPage: React.FC = () => {
     (g: any) => g.title !== 'Warranty' || isEffectiveWarrantyValid
   );
 
+  const displayRequestNumber = request.requestNumber ? request.requestNumber.replace(/^REV-/i, 'GENIE-') : '';
+  const invoiceNumber = `GENIE-INV-${displayRequestNumber.replace(/^GENIE-/i, '')}`;
+  const latestAgreedCheck = doorstepChecks?.find((c) => c.outcome === 'AGREED');
+  const finalizedAmount =
+    request.paymentId?.amount ??
+    latestAgreedCheck?.finalAmount ??
+    (request as any).doorstepCheck?.finalAmount ??
+    request.activeOfferId?.finalOfferedAmount ??
+    request.indicativeEstimate?.estimatedAmount ??
+    0;
+  const customerEmail = request.customerDetails?.email || (request.userId as any)?.email || '';
+  const canPrintInvoice =
+    request.status === 'RECEIVED_BY_PARTNER' ||
+    request.status === 'COLLECTED' ||
+    request.status === 'RECEIVED_AT_INSPECTION_CENTRE' ||
+    request.status === 'UNDER_INSPECTION' ||
+    request.status === 'OFFER_ACCEPTED' ||
+    request.status === 'PAYMENT_COMPLETED' ||
+    (request as any).doorstepCheck?.outcome === 'AGREED';
+
+  const handlePrintInvoice = () => {
+    document.body.classList.add('printing-invoice');
+    const cleanup = () => {
+      document.body.classList.remove('printing-invoice');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+    setTimeout(cleanup, 1500);
+  };
+
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
       {/* Back and Status Bar */}
@@ -284,9 +329,26 @@ export const RequestDetailPage: React.FC = () => {
         </button>
 
         <div className="flex items-center gap-3">
+          {canPrintInvoice && (
+            <button
+              type="button"
+              onClick={() => setShowInvoiceModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-xs"
+            >
+              <Printer className="w-3.5 h-3.5 text-purple-600" /> View / Print Invoice
+            </button>
+          )}
           <span className="text-xs text-slate-500">Current Status:</span>
-          <span className="px-3 py-1 text-xs font-bold rounded-full bg-slate-900 text-white uppercase tracking-wider">
-            {(request.status || 'SUBMITTED').replace(/_/g, ' ')}
+          <span
+            className={`px-3 py-1 text-xs font-bold rounded-full uppercase tracking-wider ${
+              request.status === 'RECEIVED_BY_PARTNER'
+                ? 'bg-teal-700 text-white'
+                : 'bg-slate-900 text-white'
+            }`}
+          >
+            {request.status === 'RECEIVED_BY_PARTNER'
+              ? 'RECEIVED BY PARTNER · DEAL CLOSED'
+              : (request.status || 'SUBMITTED').replace(/_/g, ' ')}
           </span>
         </div>
       </div>
@@ -655,6 +717,69 @@ export const RequestDetailPage: React.FC = () => {
               </div>
             )}
 
+            {collectionInvoiceNotice && (
+              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-1.5">
+                <div className="font-bold flex items-center gap-1.5 text-emerald-800">
+                  <Mail className="w-3.5 h-3.5" /> Marked as Collected · {collectionInvoiceNotice.invoiceNumber}
+                </div>
+                <p className="text-[11px] text-emerald-800/90">
+                  {collectionInvoiceNotice.sentTo
+                    ? `Printed invoice sent to ${collectionInvoiceNotice.sentTo} and Genie support.`
+                    : 'No customer email on file — you can print or share the invoice below.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowInvoiceModal(true)}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-purple-700 hover:underline"
+                >
+                  <Printer className="w-3 h-3" /> Print / Preview Invoice
+                </button>
+              </div>
+            )}
+
+            {/* Action 0: Deal Closed by Partner -> Verify & Mark as Collected (Sends Customer Invoice) */}
+            {request.status === 'RECEIVED_BY_PARTNER' && (
+              <div className="p-3 rounded-xl bg-teal-50 border border-teal-200 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-teal-800 block">
+                      Deal Closed by Partner
+                    </span>
+                    <p className="text-xs font-bold text-slate-900 mt-0.5">
+                      {(request as any).doorstepCheck?.partnerName || request.assignedCollector?.staffName || 'Partner'} · ₹
+                      {Number(finalizedAmount).toLocaleString('en-IN')}
+                    </p>
+                  </div>
+                </div>
+                <p className="text-[11px] text-teal-900/90 leading-snug">
+                  Verify the doorstep check details &amp; photos, then mark as Collected to send the invoice to the customer&apos;s email.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={() => handleUpdateCollectionStatus('COLLECTED')}
+                    disabled={mutation.isPending}
+                    className="col-span-2 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-4 h-4" /> Mark as Collected &amp; Send Invoice
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowInvoiceModal(true)}
+                    className="py-2 px-2.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-1"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Preview Invoice
+                  </button>
+                  <button
+                    onClick={() => handleUpdateCollectionStatus('CANCELLED')}
+                    disabled={mutation.isPending}
+                    className="py-2 px-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-50"
+                  >
+                    Reject / Issue
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Action 1: Assign or Reassign Collection */}
             {(request.status === 'SUBMITTED' ||
               request.status === 'UNDER_REVIEW' ||
@@ -669,7 +794,7 @@ export const RequestDetailPage: React.FC = () => {
               </button>
             )}
 
-            {/* Action 2: Verify & Mark Collected or Reject */}
+            {/* Action 2: Mark as Collected or Reject (Pre-partner submission fallback) */}
             {(request.status === 'SUBMITTED' ||
               request.status === 'UNDER_REVIEW' ||
               request.status === 'COLLECTION_SCHEDULED' ||
@@ -680,7 +805,7 @@ export const RequestDetailPage: React.FC = () => {
                   disabled={mutation.isPending}
                   className="py-2.5 px-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-50"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Verify &amp; Collected
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Mark as Collected
                 </button>
                 <button
                   onClick={() => handleUpdateCollectionStatus('CANCELLED')}
@@ -811,7 +936,8 @@ export const RequestDetailPage: React.FC = () => {
                     <option value="UNDER_REVIEW">Under Review</option>
                     <option value="COLLECTION_SCHEDULED">Collection Scheduled</option>
                     <option value="ASSIGNED_FOR_COLLECTION">Assigned for Collection</option>
-                    <option value="COLLECTED">Verified &amp; Collected</option>
+                    <option value="RECEIVED_BY_PARTNER">Received by Partner · Deal Closed</option>
+                    <option value="COLLECTED">Verified &amp; Collected (Email Invoice)</option>
                     <option value="RECEIVED_AT_INSPECTION_CENTRE">Received at Inspection Hub</option>
                     <option value="UNDER_INSPECTION">Under Inspection</option>
                     <option value="OFFER_ACCEPTED">Offer Accepted</option>
@@ -904,7 +1030,38 @@ export const RequestDetailPage: React.FC = () => {
                   <div className="space-y-2 max-h-48 overflow-y-auto">
                     {staffRecommendations.slice(0, 4).map((emp: any) => {
                       const isSelected = collectionStaff === emp.fullName || selectedStaffId === emp._id;
-                      return (
+                      const displayRequestNumber = request.requestNumber ? request.requestNumber.replace(/^REV-/i, 'GENIE-') : '';
+  const invoiceNumber = `GENIE-INV-${displayRequestNumber.replace(/^GENIE-/i, '')}`;
+  const latestAgreedCheck = doorstepChecks?.find((c) => c.outcome === 'AGREED');
+  const finalizedAmount =
+    request.paymentId?.amount ??
+    latestAgreedCheck?.finalAmount ??
+    (request as any).doorstepCheck?.finalAmount ??
+    request.activeOfferId?.finalOfferedAmount ??
+    request.indicativeEstimate?.estimatedAmount ??
+    0;
+  const customerEmail = request.customerDetails?.email || (request.userId as any)?.email || '';
+  const canPrintInvoice =
+    request.status === 'RECEIVED_BY_PARTNER' ||
+    request.status === 'COLLECTED' ||
+    request.status === 'RECEIVED_AT_INSPECTION_CENTRE' ||
+    request.status === 'UNDER_INSPECTION' ||
+    request.status === 'OFFER_ACCEPTED' ||
+    request.status === 'PAYMENT_COMPLETED' ||
+    (request as any).doorstepCheck?.outcome === 'AGREED';
+
+  const handlePrintInvoice = () => {
+    document.body.classList.add('printing-invoice');
+    const cleanup = () => {
+      document.body.classList.remove('printing-invoice');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+    setTimeout(cleanup, 1500);
+  };
+
+  return (
                         <div
                           key={emp._id}
                           onClick={() => {
@@ -1339,6 +1496,191 @@ export const RequestDetailPage: React.FC = () => {
               >
                 Confirm Return Initiation
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Printable Buyback Purchase / Collection Invoice Modal */}
+      {showInvoiceModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-3xl w-full my-auto shadow-2xl border border-slate-200 flex flex-col max-h-[92vh] overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-3.5 border-b border-slate-100 bg-slate-50 shrink-0">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-2">
+                <FileText className="w-4 h-4 text-purple-700" /> Device Purchase &amp; Collection Invoice
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handlePrintInvoice}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white rounded-lg text-xs font-semibold shadow-sm transition"
+                >
+                  <Printer className="w-3.5 h-3.5" /> Print Invoice
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowInvoiceModal(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200 transition"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div id="genie-printable-invoice" className="p-8 overflow-y-auto space-y-6 text-slate-900 bg-white">
+              <div className="flex justify-between items-start border-b border-slate-200 pb-5">
+                <div className="flex items-center gap-3">
+                  <img
+                    src="/genie_emblem.png"
+                    alt="GENIE Logo"
+                    className="w-12 h-12 object-contain rounded-lg border border-slate-200 p-1 bg-white"
+                  />
+                  <div>
+                    <h2 className="text-2xl font-black tracking-tight text-slate-900">GENIE</h2>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
+                      Genie Technologies Pvt. Ltd.
+                    </p>
+                    <p className="text-[10px] text-slate-500 leading-tight mt-0.5">
+                      Official Buyback Collection &amp; Payout Invoice
+                    </p>
+                  </div>
+                </div>
+
+                <div className="text-right">
+                  <span className="inline-block px-3 py-1 bg-emerald-50 text-emerald-800 text-xs font-black uppercase rounded border border-emerald-200 tracking-wider">
+                    PURCHASE INVOICE
+                  </span>
+                  <div className="text-xs font-bold text-slate-900 mt-2 font-mono">Invoice: {invoiceNumber}</div>
+                  <div className="text-[11px] text-slate-500 font-mono">Request: {displayRequestNumber}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Date:{' '}
+                    {new Date((request as any).doorstepCheck?.checkedAt || request.updatedAt || request.createdAt).toLocaleDateString('en-IN', {
+                      day: '2-digit',
+                      month: 'long',
+                      year: 'numeric',
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-6 bg-slate-50/70 p-4 rounded-xl border border-slate-200 text-xs">
+                <div>
+                  <span className="font-bold text-slate-500 uppercase tracking-wider text-[10px] block mb-1">
+                    Collected &amp; Purchased By:
+                  </span>
+                  <div className="font-bold text-slate-900">Genie Buyback Desk</div>
+                  <div className="text-slate-600 text-[11px] mt-0.5 leading-relaxed">
+                    Partner:{' '}
+                    <span className="font-semibold text-slate-900">
+                      {latestAgreedCheck?.partnerName || (request as any).doorstepCheck?.partnerName || request.assignedCollector?.staffName || 'Genie Pickup Team'}
+                    </span>
+                    {latestAgreedCheck?.partnerCode ? ` (${latestAgreedCheck.partnerCode})` : ''}
+                    <br />
+                    Helpline: +91 93638 59553 (9 AM - 9 PM)
+                    <br />
+                    Support: genietnsupportteam@gmail.com
+                  </div>
+                </div>
+
+                <div>
+                  <span className="font-bold text-slate-500 uppercase tracking-wider text-[10px] block mb-1">
+                    Seller (Customer) Details:
+                  </span>
+                  <div className="font-bold text-slate-900">
+                    {request.customerDetails?.fullName || (request.userId as any)?.fullName || 'Customer'}
+                  </div>
+                  <div className="text-slate-600 text-[11px] mt-0.5 leading-relaxed">
+                    {request.pickupAddress?.street ? `${request.pickupAddress.street}, ` : ''}
+                    {request.pickupAddress?.area ? `${request.pickupAddress.area}, ` : ''}
+                    {request.pickupAddress?.city || ''}, {request.pickupAddress?.state || ''} - {request.pickupAddress?.pincode || ''}
+                  </div>
+                  <div className="text-slate-600 text-[11px] mt-1">
+                    Phone: <span className="font-medium text-slate-900">{request.customerDetails?.phone || 'N/A'}</span>
+                  </div>
+                  {customerEmail && (
+                    <div className="text-slate-600 text-[11px]">
+                      Email: <span className="font-medium text-slate-900">{customerEmail}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="border border-slate-200 rounded-xl overflow-hidden text-xs">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-100 text-slate-700 font-bold uppercase tracking-wider text-[10px] border-b border-slate-200">
+                    <tr>
+                      <th className="p-3">Device Details</th>
+                      <th className="p-3">IMEI / Serial</th>
+                      <th className="p-3 text-right">Initial Quote</th>
+                      <th className="p-3 text-right">Final Payout</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    <tr>
+                      <td className="p-3">
+                        <div className="font-bold text-slate-900">
+                          {request.deviceDetails?.brandName} {request.deviceDetails?.modelName}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          Storage: {latestAgreedCheck?.device?.checkedStorage || request.deviceDetails?.storageCapacity || 'Standard'}
+                        </div>
+                      </td>
+                      <td className="p-3 font-mono text-slate-700">
+                        {latestAgreedCheck?.imei || request.deviceDetails?.imeiOrSerial || '—'}
+                      </td>
+                      <td className="p-3 text-right font-mono text-slate-600">
+                        ₹{Number(latestAgreedCheck?.quotedAmount ?? request.indicativeEstimate?.estimatedAmount ?? 0).toLocaleString('en-IN')}
+                      </td>
+                      <td className="p-3 text-right font-mono font-bold text-emerald-700 text-sm">
+                        ₹{Number(finalizedAmount).toLocaleString('en-IN')}
+                      </td>
+                    </tr>
+                    {latestAgreedCheck?.changes &&
+                      latestAgreedCheck.changes.map((c, idx) => (
+                        <tr key={idx} className="bg-slate-50/50 text-[11px] text-slate-600">
+                          <td className="px-3 py-2" colSpan={3}>
+                            Doorstep adjustment: {c.component}
+                          </td>
+                          <td className={`px-3 py-2 text-right font-mono font-semibold ${c.difference < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                            {c.difference < 0 ? `-₹${Math.abs(c.difference).toLocaleString('en-IN')}` : `+₹${c.difference.toLocaleString('en-IN')}`}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex items-center justify-between pt-4 border-t border-slate-200 text-xs">
+                <div className="text-slate-600">
+                  <div>
+                    Payout Method:{' '}
+                    <span className="font-bold text-slate-900">
+                      {request.payoutDetails?.method === 'INSTANT_CASH'
+                        ? 'Instant Cash'
+                        : request.payoutDetails?.method === 'UPI'
+                          ? `UPI (${request.payoutDetails?.upiId || 'Provided'})`
+                          : request.payoutDetails?.bankName || request.payoutDetails?.method || 'Doorstep Payout'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Status:{' '}
+                    <span className="font-semibold text-emerald-700">
+                      {request.status === 'PAYMENT_COMPLETED'
+                        ? 'Collected & Payment Completed'
+                        : request.status === 'COLLECTED'
+                          ? 'Verified & Marked Collected'
+                          : 'Received by Partner (Deal Closed)'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="text-right">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Total Settled</div>
+                  <div className="text-xl font-black text-emerald-700 font-mono">
+                    ₹{Number(finalizedAmount).toLocaleString('en-IN')}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>

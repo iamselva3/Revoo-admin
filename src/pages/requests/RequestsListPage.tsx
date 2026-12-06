@@ -28,6 +28,7 @@ export const RequestsListPage: React.FC = () => {
     { label: 'All Requests', value: '' },
     { label: 'Submitted', value: 'SUBMITTED' },
     { label: 'Assigned Collection', value: 'ASSIGNED_FOR_COLLECTION' },
+    { label: 'Received by Partner', value: 'RECEIVED_BY_PARTNER' },
     { label: 'Collected', value: 'COLLECTED' },
     { label: 'Under Inspection', value: 'UNDER_INSPECTION' },
     { label: 'Awaiting Decision', value: 'AWAITING_CUSTOMER_DECISION' },
@@ -63,6 +64,8 @@ export const RequestsListPage: React.FC = () => {
       case 'ASSIGNED_FOR_COLLECTION':
       case 'COLLECTION_SCHEDULED':
         return 'bg-amber-50 text-amber-700 border-amber-200';
+      case 'RECEIVED_BY_PARTNER':
+        return 'bg-teal-50 text-teal-800 border-teal-300 font-semibold';
       case 'COLLECTED':
       case 'RECEIVED_AT_INSPECTION_CENTRE':
         return 'bg-indigo-50 text-indigo-700 border-indigo-200';

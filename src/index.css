@@ -94,4 +94,23 @@
   scrollbar-width: none; /* Firefox */
 }
 
+@media print {
+  body.printing-invoice * {
+    visibility: hidden !important;
+  }
+  body.printing-invoice #genie-printable-invoice,
+  body.printing-invoice #genie-printable-invoice * {
+    visibility: visible !important;
+  }
+  body.printing-invoice #genie-printable-invoice {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    padding: 24px !important;
+    overflow: visible !important;
+    z-index: 9999 !important;
+  }
+}
+
 
