@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, RefreshCw, Smartphone, X } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, RefreshCw, Smartphone, X } from 'lucide-react';
 import { apiClient } from '../../api/client';
 
 export interface PartnerAccessEmployee {
@@ -8,7 +8,9 @@ export interface PartnerAccessEmployee {
   fullName: string;
   employeeCode: string;
   phone: string;
+  email?: string;
   partnerAccessEnabled?: boolean;
+  partnerPin?: string | null;
   partnerLastLoginAt?: string;
 }
 
@@ -19,9 +21,8 @@ const randomPin = () => {
 };
 
 /**
- * Partner app access for one employee: switch it on or off and set a new 6-digit PIN. The partner
- * signs in at genietn.in/partner with their phone number and this PIN. The PIN is stored hashed, so
- * it's shown here only right after it's set.
+ * Partner app access for one employee: switch it on or off, view their current 6-digit passcode
+ * when available, or reset it to a new 6-digit PIN (which also emails the partner if they have an email).
  */
 export const PartnerAccessModal: React.FC<{ employee: PartnerAccessEmployee; onClose: () => void }> = ({ employee, onClose }) => {
   const queryClient = useQueryClient();
@@ -29,6 +30,9 @@ export const PartnerAccessModal: React.FC<{ employee: PartnerAccessEmployee; onC
   const [enabled, setEnabled] = useState(true);
   const [pin, setPin] = useState(employee.partnerAccessEnabled ? '' : randomPin());
   const [savedPin, setSavedPin] = useState<string | null>(null);
+  const [showCurrentPin, setShowCurrentPin] = useState(false);
+
+  const hasDeliverableEmail = Boolean(employee.email && !/@revoo\.com$/i.test(employee.email));
 
   const save = useMutation({
     mutationFn: async () =>
@@ -68,13 +72,20 @@ export const PartnerAccessModal: React.FC<{ employee: PartnerAccessEmployee; onC
                 Link: <b className="font-mono">genietn.in/partner</b>
               </p>
               <p>
+                Partner ID: <b className="font-mono">{employee.employeeCode}</b>
+              </p>
+              <p>
                 Phone number: <b className="font-mono">{employee.phone}</b>
               </p>
               <p>
                 PIN: <b className="font-mono text-base tracking-[0.3em]">{savedPin}</b>
               </p>
             </div>
-            <p className="text-xs text-slate-500">The PIN isn’t shown again. To change it, set a new one here.</p>
+            <p className="text-xs text-slate-500">
+              {hasDeliverableEmail
+                ? `We also emailed these login details to ${employee.email}. You can view or reset this PIN anytime from the employee card.`
+                : 'You can view or reset this PIN anytime from the employee card.'}
+            </p>
             <button type="button" onClick={onClose} className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800">
               Done
             </button>
@@ -88,9 +99,27 @@ export const PartnerAccessModal: React.FC<{ employee: PartnerAccessEmployee; onC
             }}
           >
             <p className="text-xs text-slate-600">
-              Lets {employee.fullName.split(' ')[0]} check devices at the customer’s door at <b>genietn.in/partner</b> and finalise the price. Every check, and every price
-              they lower, shows in Doorstep Checks.
+              Lets {employee.fullName.split(' ')[0]} (<b className="font-mono">{employee.employeeCode}</b>) check devices at the customer’s door at <b>genietn.in/partner</b>.
             </p>
+
+            {employee.partnerPin && (
+              <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs">
+                <div>
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-700">Current passcode</span>
+                  <span className="font-mono text-sm font-black tracking-[0.25em] text-slate-900">
+                    {showCurrentPin ? employee.partnerPin : '••••••'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCurrentPin((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50"
+                >
+                  {showCurrentPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  {showCurrentPin ? 'Hide' : 'Show'}
+                </button>
+              </div>
+            )}
 
             <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 cursor-pointer">
               <span>
@@ -119,12 +148,12 @@ export const PartnerAccessModal: React.FC<{ employee: PartnerAccessEmployee; onC
                     />
                   </div>
                   <button type="button" onClick={() => setPin(randomPin())} className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                    <RefreshCw className="w-3.5 h-3.5" /> New
+                    <RefreshCw className="w-3.5 h-3.5" /> Reset random
                   </button>
                 </div>
                 {!pinValid && <p className="mt-1 text-[11px] text-rose-600">The PIN must be 6 digits.</p>}
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Signs in with <b>{employee.phone}</b>. A new PIN also unlocks the account after 5 wrong tries.
+                  Signs in with <b>{employee.phone}</b> or <b>{employee.employeeCode}</b>. Setting a new PIN emails the partner{hasDeliverableEmail ? ` (${employee.email})` : ''} and unlocks the account after 5 wrong tries.
                 </p>
               </div>
             )}

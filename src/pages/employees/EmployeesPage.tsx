@@ -21,6 +21,9 @@ import {
   Sparkles,
   RefreshCw,
   Smartphone,
+  Eye,
+  EyeOff,
+  KeyRound,
 } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
@@ -43,6 +46,7 @@ export interface Employee {
   rating: number;
   /** Can sign in to the partner app (genietn.in/partner) with their phone number and a PIN */
   partnerAccessEnabled?: boolean;
+  partnerPin?: string | null;
   partnerLastLoginAt?: string;
   createdAt: string;
 }
@@ -60,11 +64,20 @@ export const EmployeesPage: React.FC = () => {
   // Partner waiting for "Remove" in the in-page confirm window
   const [pendingRemove, setPendingRemove] = useState<Employee | null>(null);
   const [partnerAccessFor, setPartnerAccessFor] = useState<Employee | null>(null);
+  const [revealedPins, setRevealedPins] = useState<Record<string, boolean>>({});
+  const [createdCredentials, setCreatedCredentials] = useState<{
+    fullName: string;
+    employeeCode: string;
+    phone: string;
+    email?: string;
+    partnerPin: string;
+  } | null>(null);
 
   // Form states
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [pin, setPin] = useState('');
   const [district, setDistrict] = useState('Virudhunagar');
   const [assignedPincodes, setAssignedPincodes] = useState('');
   const [role, setRole] = useState<'PICKUP_PARTNER' | 'FIELD_INSPECTOR' | 'LOGISTICS_LEAD'>('PICKUP_PARTNER');
@@ -94,10 +107,20 @@ export const EmployeesPage: React.FC = () => {
     mutationFn: async (payload: any) => {
       return (await apiClient.post('/employees', payload)).data;
     },
-    onSuccess: () => {
+    onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['employees'] });
       setShowAddModal(false);
       resetForm();
+      const emp = res?.data;
+      if (emp?.partnerPin) {
+        setCreatedCredentials({
+          fullName: emp.fullName,
+          employeeCode: emp.employeeCode,
+          phone: emp.phone,
+          email: emp.email && !/@revoo\.com$/i.test(emp.email) ? emp.email : undefined,
+          partnerPin: emp.partnerPin,
+        });
+      }
     },
   });
 
@@ -128,6 +151,7 @@ export const EmployeesPage: React.FC = () => {
     setFullName('');
     setPhone('');
     setEmail('');
+    setPin('');
     setDistrict('Virudhunagar');
     setAssignedPincodes('');
     setRole('PICKUP_PARTNER');
@@ -139,7 +163,8 @@ export const EmployeesPage: React.FC = () => {
     setEditingEmployee(emp);
     setFullName(emp.fullName);
     setPhone(emp.phone);
-    setEmail(emp.email);
+    // Ignore legacy seeded @revoo.com placeholder emails so admins see blank unless a real email was added
+    setEmail(emp.email && !/@revoo\.com$/i.test(emp.email) ? emp.email : '');
     setDistrict(emp.district);
     setAssignedPincodes(emp.assignedPincodes.join(', '));
     setRole(emp.role);
@@ -154,7 +179,7 @@ export const EmployeesPage: React.FC = () => {
       .map((p) => p.trim())
       .filter((p) => /^\d{6}$/.test(p));
 
-    const payload = {
+    const payload: any = {
       fullName: fullName.trim(),
       phone: phone.trim(),
       email: email.trim(),
@@ -164,6 +189,7 @@ export const EmployeesPage: React.FC = () => {
       role,
       status,
       vehicleType,
+      ...( !editingEmployee && pin.trim() ? { pin: pin.trim() } : {} ),
     };
 
     if (editingEmployee) {
@@ -313,7 +339,7 @@ export const EmployeesPage: React.FC = () => {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by executive name, phone, code (e.g. REV-TN-001) or PIN code (626125)..."
+            placeholder="Search by executive name, phone, code (e.g. GENIE-TN-001) or PIN code (626125)..."
             className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
           />
         </div>
@@ -353,6 +379,35 @@ export const EmployeesPage: React.FC = () => {
       </div>
 
       {/* Staff List Grid */}
+      {createdCredentials && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-emerald-950 space-y-1">
+            <p className="font-extrabold text-sm">
+              Partner created: {createdCredentials.fullName} ({createdCredentials.employeeCode})
+            </p>
+            <p>
+              Login phone: <span className="font-mono font-bold">{createdCredentials.phone}</span> · 6-digit PIN:{' '}
+              <span className="font-mono font-black tracking-[0.2em] bg-white px-2 py-0.5 rounded border border-emerald-200">
+                {createdCredentials.partnerPin}
+              </span>
+            </p>
+            <p className="text-emerald-800">
+              {createdCredentials.email
+                ? `Welcome credentials email queued for ${createdCredentials.email}.`
+                : 'No email provided — add an email if you want login credentials emailed automatically.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCreatedCredentials(null)}
+            className="self-start sm:self-center p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-100"
+            aria-label="Dismiss"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {isLoading ? (
         <div className="text-center py-16 bg-white rounded-2xl border border-slate-200">
           <div className="w-8 h-8 border-3 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
@@ -421,6 +476,12 @@ export const EmployeesPage: React.FC = () => {
                       <Phone className="w-3.5 h-3.5 text-slate-400" />
                       <span className="font-semibold">{emp.phone}</span>
                     </div>
+                    {emp.email && !/@revoo\.com$/i.test(emp.email) && (
+                      <div className="flex items-center gap-2">
+                        <Mail className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="truncate font-medium text-slate-600">{emp.email}</span>
+                      </div>
+                    )}
                     <div className="flex items-center gap-2">
                       <MapPin className="w-3.5 h-3.5 text-slate-400" />
                       <span>
@@ -429,7 +490,7 @@ export const EmployeesPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Assigned PIN Codes */}
+                    {/* Assigned PIN Codes */}
                   <div className="mt-3">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
                       Assigned PIN Codes ({emp.assignedPincodes?.length || 0}):
@@ -448,6 +509,49 @@ export const EmployeesPage: React.FC = () => {
                           +{emp.assignedPincodes.length - 5} more
                         </span>
                       )}
+                    </div>
+                  </div>
+
+                  {/* Partner Login Passcode (viewable anytime & resettable by admin) */}
+                  <div className="mt-3 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <KeyRound className="w-3.5 h-3.5 text-amber-600 flex-shrink-0" />
+                      <div className="min-w-0">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 block">
+                          Partner Passcode
+                        </span>
+                        {emp.partnerPin ? (
+                          <span className="font-mono text-xs font-black tracking-[0.2em] text-slate-800">
+                            {revealedPins[emp._id] ? emp.partnerPin : '••••••'}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-semibold text-slate-500">
+                            {emp.partnerAccessEnabled ? 'Set (reset to view)' : 'Not set'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      {emp.partnerPin && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRevealedPins((prev) => ({ ...prev, [emp._id]: !prev[emp._id] }))
+                          }
+                          className="p-1 rounded-md border border-slate-200 bg-white text-slate-600 hover:text-slate-900"
+                          title={revealedPins[emp._id] ? 'Hide passcode' : 'Show passcode'}
+                        >
+                          {revealedPins[emp._id] ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setPartnerAccessFor(emp)}
+                        className="px-2 py-1 rounded-md border border-slate-200 bg-white text-[10px] font-bold text-slate-700 hover:bg-slate-100"
+                        title="Reset passcode"
+                      >
+                        {emp.partnerPin ? 'Reset' : 'Set PIN'}
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -570,6 +674,39 @@ export const EmployeesPage: React.FC = () => {
                   </select>
                 </div>
               </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  Email Address (for pickup assignment alerts)
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="partner@example.com (optional)"
+                  className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                />
+                <span className="text-[10px] text-slate-400 mt-0.5 block">
+                  Login PIN and pickup assignment alerts are emailed to this address.
+                </span>
+              </div>
+
+              {!editingEmployee && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    Partner Passcode (6-digit PIN, optional)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="Leave blank to auto-generate 6-digit PIN"
+                    className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono tracking-[0.2em] placeholder:font-sans placeholder:tracking-normal text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
