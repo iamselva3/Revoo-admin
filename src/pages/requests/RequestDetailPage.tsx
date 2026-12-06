@@ -146,16 +146,29 @@ export const RequestDetailPage: React.FC = () => {
     enabled: !!(requestPincode || requestDistrict),
   });
 
+  const { data: allEmployees = [] } = useQuery({
+    queryKey: ['admin-active-employees'],
+    queryFn: async () => {
+      const res = await apiClient.get('/employees', { params: { status: 'ACTIVE' } });
+      return res.data?.data || [];
+    },
+    enabled: activeModal === 'ASSIGN_COLLECTION',
+  });
+
   if (isLoading || !request) {
     return <div className="p-12 text-center text-slate-500">Loading request dossier...</div>;
   }
 
   const handleAssignCollection = () => {
+    const cleanName = collectionStaff.trim();
+    const matchedEmp = selectedStaffId
+      ? allEmployees.find((e: any) => e._id === selectedStaffId) || staffRecommendations.find((e: any) => e._id === selectedStaffId)
+      : allEmployees.find((e: any) => e.fullName?.trim().toLowerCase() === cleanName.toLowerCase());
     mutation.mutate({
       endpoint: `/requests/admin/${id}/assign-collection`,
       payload: {
-        collectorStaffId: selectedStaffId || '65e94b281b37f40192a54321',
-        collectorStaffName: collectionStaff,
+        collectorStaffId: matchedEmp?._id || selectedStaffId || undefined,
+        collectorStaffName: cleanName,
         scheduledDate: collectionDate,
         timeSlot: collectionSlot,
         notes: collectionNotes,
@@ -602,8 +615,8 @@ export const RequestDetailPage: React.FC = () => {
                   {request.payoutDetails.method === 'INSTANT_CASH'
                     ? '💵 Instant Cash at Handover'
                     : request.payoutDetails.method === 'UPI'
-                    ? `📱 UPI: ${request.payoutDetails.upiId || 'Provided at doorstep'}`
-                    : `🏦 Bank: ${request.payoutDetails.bankName || ''} A/C ${request.payoutDetails.accountNumber || ''}`}
+                      ? `📱 UPI: ${request.payoutDetails.upiId || 'Provided at doorstep'}`
+                      : `🏦 Bank: ${request.payoutDetails.bankName || ''} A/C ${request.payoutDetails.accountNumber || ''}`}
                 </p>
               </div>
             )}
@@ -799,11 +812,10 @@ export const RequestDetailPage: React.FC = () => {
                               `Assigned to ${emp.fullName} (${emp.district} Hub - ${emp.phone}) for doorstep pickup`
                             );
                           }}
-                          className={`p-2.5 rounded-xl border text-xs cursor-pointer transition-all flex items-center justify-between ${
-                            isSelected
+                          className={`p-2.5 rounded-xl border text-xs cursor-pointer transition-all flex items-center justify-between ${isSelected
                               ? 'bg-amber-50/80 border-amber-500 shadow-sm ring-1 ring-amber-500'
                               : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70 hover:border-slate-300'
-                          }`}
+                            }`}
                         >
                           <div className="flex-1 min-w-0 pr-2">
                             <div className="flex items-center gap-1.5 mb-1">
@@ -838,13 +850,51 @@ export const RequestDetailPage: React.FC = () => {
                 )}
               </div>
 
+              {/* All active staff / partner picker */}
+              {allEmployees.length > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">All Active Partners / Staff</label>
+                  <select
+                    value={selectedStaffId}
+                    onChange={(e) => {
+                      const emp = allEmployees.find((x: any) => x._id === e.target.value);
+                      if (emp) {
+                        setSelectedStaffId(emp._id);
+                        setCollectionStaff(emp.fullName);
+                        setCollectionNotes(
+                          `Assigned to ${emp.fullName} (${emp.district} Hub - ${emp.phone}) for doorstep pickup`
+                        );
+                      } else {
+                        setSelectedStaffId('');
+                      }
+                    }}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                  >
+                    <option value="">-- Choose staff / partner --</option>
+                    {allEmployees.map((emp: any) => (
+                      <option key={emp._id} value={emp._id}>
+                        {emp.fullName} ({emp.employeeCode}) · {emp.district}
+                        {emp.partnerAccessEnabled ? ' · Partner App Enabled' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               {/* Staff Selector / Manual Override */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Selected Collection Staff</label>
                 <input
                   type="text"
                   value={collectionStaff}
-                  onChange={(e) => setCollectionStaff(e.target.value)}
+                  onChange={(e) => {
+                    const nextName = e.target.value;
+                    setCollectionStaff(nextName);
+                    const exact = allEmployees.find(
+                      (emp: any) => emp.fullName?.trim().toLowerCase() === nextName.trim().toLowerCase()
+                    );
+                    setSelectedStaffId(exact?._id || '');
+                  }}
                   placeholder="Enter or select executive name"
                   className="w-full p-2.5 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
                 />
