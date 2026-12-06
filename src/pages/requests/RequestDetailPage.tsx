@@ -74,6 +74,7 @@ export const RequestDetailPage: React.FC = () => {
   const [returnStaff, setReturnStaff] = useState('Suresh Patel');
   const [returnTracking, setReturnTracking] = useState('');
   const [returnNotes, setReturnNotes] = useState('');
+  const [manualStatus, setManualStatus] = useState<string>('SUBMITTED');
 
   const { data: request, isLoading } = useQuery<BuybackRequest>({
     queryKey: ['admin-request-detail', id],
@@ -96,9 +97,15 @@ export const RequestDetailPage: React.FC = () => {
 
   useEffect(() => {
     if (request) {
-      setSuggestedOffer(request.indicativeEstimate?.estimatedAmount || 0);
-      setFinalOfferAmount(request.indicativeEstimate?.estimatedAmount || 0);
-      setPaymentAmount(request.activeOfferId?.finalOfferedAmount || request.indicativeEstimate?.estimatedAmount || 0);
+      setManualStatus(request.status || 'SUBMITTED');
+      setSuggestedOffer((request as any).doorstepCheck?.finalAmount || request.indicativeEstimate?.estimatedAmount || 0);
+      setFinalOfferAmount((request as any).doorstepCheck?.finalAmount || request.indicativeEstimate?.estimatedAmount || 0);
+      setPaymentAmount(
+        request.activeOfferId?.finalOfferedAmount ||
+          (request as any).doorstepCheck?.finalAmount ||
+          request.indicativeEstimate?.estimatedAmount ||
+          0
+      );
       setReturnTracking(`RET-${request.requestNumber ? request.requestNumber.replace(/^REV-/i, 'GENIE-') : ''}`);
       if (request.scheduledPickupDate) {
         setCollectionDate(request.scheduledPickupDate);
@@ -642,36 +649,75 @@ export const RequestDetailPage: React.FC = () => {
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
             <h3 className="text-sm font-bold text-slate-900">Operational Actions</h3>
 
-            {/* Action 1: Assign Collection */}
-            {request.status === 'SUBMITTED' && (
+            {mutation.isError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                {(mutation.error as any)?.response?.data?.message || (mutation.error as any)?.message || 'Failed to update request.'}
+              </div>
+            )}
+
+            {/* Action 1: Assign or Reassign Collection */}
+            {(request.status === 'SUBMITTED' ||
+              request.status === 'UNDER_REVIEW' ||
+              request.status === 'COLLECTION_SCHEDULED' ||
+              request.status === 'ASSIGNED_FOR_COLLECTION') && (
               <button
                 onClick={() => setActiveModal('ASSIGN_COLLECTION')}
                 className="w-full py-2.5 px-3 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm"
               >
-                <Truck className="w-4 h-4" /> Assign Collection Staff
+                <Truck className="w-4 h-4" />
+                {request.assignedCollector?.staffName ? 'Reassign Collection Staff' : 'Assign Collection Staff'}
               </button>
             )}
 
-            {/* Action 2: Collection Progress */}
-            {request.status === 'ASSIGNED_FOR_COLLECTION' && (
-              <div className="space-y-2">
+            {/* Action 2: Verify & Mark Collected or Reject */}
+            {(request.status === 'SUBMITTED' ||
+              request.status === 'UNDER_REVIEW' ||
+              request.status === 'COLLECTION_SCHEDULED' ||
+              request.status === 'ASSIGNED_FOR_COLLECTION') && (
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={() => handleUpdateCollectionStatus('COLLECTED')}
-                  className="w-full py-2.5 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5"
+                  disabled={mutation.isPending}
+                  className="py-2.5 px-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-50"
                 >
-                  <CheckCircle2 className="w-4 h-4" /> Mark Device Collected
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Verify &amp; Collected
+                </button>
+                <button
+                  onClick={() => handleUpdateCollectionStatus('CANCELLED')}
+                  disabled={mutation.isPending}
+                  className="py-2.5 px-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-50"
+                >
+                  Reject Pickup
                 </button>
               </div>
             )}
 
-            {/* Action 3: Mark Received at Hub */}
+            {/* Action 3: Collected -> Doorstep Payout OR Hub Check-in / Inspection */}
             {request.status === 'COLLECTED' && (
-              <button
-                onClick={() => handleUpdateCollectionStatus('RECEIVED_AT_INSPECTION_CENTRE')}
-                className="w-full py-2.5 px-3 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5"
-              >
-                <CheckCircle2 className="w-4 h-4" /> Check-in at Inspection Hub
-              </button>
+              <div className="space-y-2">
+                {(request as any).doorstepCheck?.outcome === 'AGREED' && (
+                  <button
+                    onClick={() => setActiveModal('RECORD_PAYMENT')}
+                    className="w-full py-2.5 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5"
+                  >
+                    <CreditCard className="w-4 h-4" /> Record Doorstep Payout (₹
+                    {Number((request as any).doorstepCheck?.finalAmount || 0).toLocaleString('en-IN')})
+                  </button>
+                )}
+                <button
+                  onClick={() => handleUpdateCollectionStatus('RECEIVED_AT_INSPECTION_CENTRE')}
+                  disabled={mutation.isPending}
+                  className="w-full py-2.5 px-3 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <CheckCircle2 className="w-4 h-4" /> Check-in at Inspection Hub
+                </button>
+                <button
+                  onClick={() => setActiveModal('INSPECTION')}
+                  className="w-full py-2.5 px-3 bg-purple-700 hover:bg-purple-800 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <Search className="w-4 h-4" /> Complete Physical Inspection
+                </button>
+              </div>
             )}
 
             {/* Action 4: Physical Inspection */}
@@ -692,6 +738,26 @@ export const RequestDetailPage: React.FC = () => {
               >
                 <FileText className="w-4 h-4" /> Generate Final Offer
               </button>
+            )}
+
+            {/* Action 5b: Customer Offer Decision Override */}
+            {request.status === 'AWAITING_CUSTOMER_DECISION' && (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => handleUpdateCollectionStatus('OFFER_ACCEPTED')}
+                  disabled={mutation.isPending}
+                  className="py-2.5 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold disabled:opacity-50"
+                >
+                  Mark Accepted
+                </button>
+                <button
+                  onClick={() => handleUpdateCollectionStatus('OFFER_REJECTED')}
+                  disabled={mutation.isPending}
+                  className="py-2.5 px-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold disabled:opacity-50"
+                >
+                  Mark Rejected
+                </button>
+              </div>
             )}
 
             {/* Action 6: Record Payment */}
@@ -726,6 +792,42 @@ export const RequestDetailPage: React.FC = () => {
             {request.status === 'PAYMENT_COMPLETED' && (
               <div className="p-3 bg-green-50 rounded-lg text-xs text-green-800 font-semibold text-center border border-green-200">
                 Transaction Completed Successfully
+              </div>
+            )}
+
+            {/* Direct Admin Status Editor */}
+            {request.status !== 'PAYMENT_COMPLETED' && request.status !== 'RETURNED' && (
+              <div className="pt-3 border-t border-slate-100 space-y-1.5">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Change / Edit Status
+                </label>
+                <div className="flex gap-2">
+                  <select
+                    value={manualStatus}
+                    onChange={(e) => setManualStatus(e.target.value)}
+                    className="flex-1 px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  >
+                    <option value="SUBMITTED">Submitted</option>
+                    <option value="UNDER_REVIEW">Under Review</option>
+                    <option value="COLLECTION_SCHEDULED">Collection Scheduled</option>
+                    <option value="ASSIGNED_FOR_COLLECTION">Assigned for Collection</option>
+                    <option value="COLLECTED">Verified &amp; Collected</option>
+                    <option value="RECEIVED_AT_INSPECTION_CENTRE">Received at Inspection Hub</option>
+                    <option value="UNDER_INSPECTION">Under Inspection</option>
+                    <option value="OFFER_ACCEPTED">Offer Accepted</option>
+                    <option value="OFFER_REJECTED">Rejected / Declined</option>
+                    <option value="RETURN_INITIATED">Return Initiated</option>
+                    <option value="CANCELLED">Cancelled</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateCollectionStatus(manualStatus)}
+                    disabled={mutation.isPending || manualStatus === request.status}
+                    className="px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold disabled:opacity-40"
+                  >
+                    Save
+                  </button>
+                </div>
               </div>
             )}
           </div>
