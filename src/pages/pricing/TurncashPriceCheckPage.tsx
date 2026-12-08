@@ -10,6 +10,7 @@ import {
   ExternalLink,
   History,
   Loader2,
+  Power,
   RefreshCw,
   Scale,
   Search,
@@ -79,6 +80,19 @@ interface Sync extends SyncListItem {
   undone?: { at: string; by?: Actor; restored: number; skipped: Array<{ modelName: string; reason: string }> };
 }
 
+interface AutoSyncState {
+  enabled: boolean;
+  mode: 'LIVE_1M' | 'SCHEDULED_11_18_IST';
+  schedule: string[];
+  lastSlotKey: string;
+  lastProbeKey: string;
+  lastRunAt: string | null;
+  lastCheckedAt: string | null;
+  lastStatus: 'UPDATED' | 'NO_CHANGES' | 'FAILED' | null;
+  lastSummary: string;
+  lastSyncId: string | null;
+}
+
 const inr = (n: number) => `₹${(Number(n) || 0).toLocaleString('en-IN')}`;
 const when = (d?: string) =>
   d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
@@ -121,6 +135,16 @@ export const TurncashPriceCheckPage: React.FC = () => {
   const history = useQuery<{ data: SyncListItem[]; meta: { scanValidMinutes: number } }>({
     queryKey: ['turncash-syncs'],
     queryFn: async () => (await apiClient.get('/pricing/turncash/syncs')).data,
+  });
+  const autoSync = useQuery<{ data: AutoSyncState }>({
+    queryKey: ['turncash-auto-sync'],
+    queryFn: async () => (await apiClient.get('/pricing/turncash/auto-sync')).data,
+  });
+  const toggleAutoSync = useMutation({
+    mutationFn: async (enabled: boolean) => (await apiClient.put('/pricing/turncash/auto-sync', { enabled })).data.data as AutoSyncState,
+    onSuccess: (data) => {
+      queryClient.setQueryData(['turncash-auto-sync'], { data });
+    },
   });
   const currentId = selectedId ?? history.data?.data[0]?._id ?? null;
   const validMinutes = history.data?.meta.scanValidMinutes ?? 60;
@@ -240,6 +264,73 @@ export const TurncashPriceCheckPage: React.FC = () => {
           {scan.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
           {scan.isPending ? 'Reading turncash.in…' : 'Scan Turncash now'}
         </button>
+      </div>
+
+      {/* Live 1-Min Auto-Sync vs Scheduled 11:00 AM & 6:00 PM IST Toggle */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <div
+            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+              autoSync.data?.data.enabled === false ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-600'
+            }`}
+          >
+            <Power className="w-4 h-4" />
+          </div>
+          <div className="text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-slate-900">Turncash Auto-Sync</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                  autoSync.isLoading
+                    ? 'bg-slate-100 text-slate-500'
+                    : autoSync.data?.data.enabled
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {autoSync.isLoading
+                  ? 'Loading…'
+                  : autoSync.data?.data.enabled
+                    ? 'ON · Live every 1 min'
+                    : 'OFF · 11:00 AM & 6:00 PM IST only'}
+              </span>
+            </div>
+            <p className="text-slate-500 mt-0.5">
+              {autoSync.data?.data.enabled
+                ? 'Live sync is ON: checks turncash.in every minute and updates changed phone prices automatically (plus full checks at 11:00 AM & 6:00 PM IST).'
+                : 'Live 1-minute sync is OFF: automatically checks and updates Turncash price changes only twice daily at 11:00 AM and 6:00 PM IST.'}
+            </p>
+            {(autoSync.data?.data.lastCheckedAt || autoSync.data?.data.lastRunAt) && (
+              <p className="text-[11px] text-slate-500 mt-1">
+                {autoSync.data?.data.lastCheckedAt ? (
+                  <>Last checked: <b>{when(autoSync.data.data.lastCheckedAt)}</b></>
+                ) : (
+                  <>Last updated run: <b>{when(autoSync.data.data.lastRunAt!)}</b></>
+                )}
+                {autoSync.data?.data.lastSummary ? ` · ${autoSync.data.data.lastSummary}` : ''}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {autoSync.data?.data && (
+            <button
+              type="button"
+              disabled={toggleAutoSync.isPending}
+              onClick={() => toggleAutoSync.mutate(!autoSync.data!.data.enabled)}
+              role="switch"
+              aria-checked={autoSync.data.data.enabled}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap disabled:opacity-60 ${
+                autoSync.data.data.enabled
+                  ? 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  : 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
+              }`}
+            >
+              {toggleAutoSync.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Power className="w-3.5 h-3.5" />}
+              {autoSync.data.data.enabled ? 'Turn Auto-Sync OFF (11 AM & 6 PM only)' : 'Turn Live Auto-Sync ON (1 min)'}
+            </button>
+          )}
+        </div>
       </div>
 
       {scan.isPending && (
