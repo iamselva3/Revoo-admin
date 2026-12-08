@@ -27,6 +27,7 @@ export const AdminLayout: React.FC = () => {
 
   const navItems = [
     { to: '/', label: 'Overview', icon: LayoutDashboard },
+    { to: '/customers', label: 'Customer Logins', icon: UserCheck },
     { to: '/requests', label: 'Buyback Requests', icon: Inbox },
     { to: '/doorstep-checks', label: 'Doorstep Checks', icon: ClipboardCheck },
     { to: '/employees', label: 'Employee Management', icon: Users },

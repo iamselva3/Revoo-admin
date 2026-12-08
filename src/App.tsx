@@ -16,6 +16,7 @@ import { PopupsPage } from './pages/marketing/PopupsPage';
 import { InvoicesPage } from './pages/invoices/InvoicesPage';
 import { EnquiriesPage } from './pages/enquiries/EnquiriesPage';
 import { AuditLogsPage } from './pages/dashboard/AuditLogsPage';
+import { CustomerLoginsPage } from './pages/dashboard/CustomerLoginsPage';
 import { DoorstepChecksPage } from './pages/doorstep/DoorstepChecksPage';
 import { useAuth } from './context/AuthContext';
 
@@ -51,6 +52,7 @@ export const App: React.FC = () => {
         }
       >
         <Route index element={<DashboardPage />} />
+        <Route path="customers" element={<CustomerLoginsPage />} />
         <Route path="requests" element={<RequestsListPage />} />
         <Route path="requests/:id" element={<RequestDetailPage />} />
         <Route path="employees" element={<EmployeesPage />} />
