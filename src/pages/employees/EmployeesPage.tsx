@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Users,
@@ -24,6 +25,9 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  ClipboardList,
+  Clock,
+  ExternalLink,
 } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
@@ -64,6 +68,8 @@ export const EmployeesPage: React.FC = () => {
   // Partner waiting for "Remove" in the in-page confirm window
   const [pendingRemove, setPendingRemove] = useState<Employee | null>(null);
   const [partnerAccessFor, setPartnerAccessFor] = useState<Employee | null>(null);
+  const [collectionsFor, setCollectionsFor] = useState<Employee | null>(null);
+  const [collectionTab, setCollectionTab] = useState<'RECENTLY_ASSIGNED' | 'ALREADY_DONE'>('RECENTLY_ASSIGNED');
   const [revealedPins, setRevealedPins] = useState<Record<string, boolean>>({});
   const [createdCredentials, setCreatedCredentials] = useState<{
     fullName: string;
@@ -101,6 +107,12 @@ export const EmployeesPage: React.FC = () => {
 
   const employees: Employee[] = data?.data || [];
   const stats = data?.stats || { total: 0, active: 0, districtsCovered: 0 };
+
+  const collectionsQuery = useQuery({
+    queryKey: ['employee-collections', collectionsFor?._id],
+    queryFn: async () => (await apiClient.get(`/employees/${collectionsFor!._id}/collections`)).data,
+    enabled: Boolean(collectionsFor?._id),
+  });
 
   // Create mutation
   const createMutation = useMutation({
@@ -566,6 +578,17 @@ export const EmployeesPage: React.FC = () => {
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
+                      onClick={() => {
+                        setCollectionTab('RECENTLY_ASSIGNED');
+                        setCollectionsFor(emp);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 transition-colors"
+                      title="View assigned and completed collections"
+                    >
+                      <ClipboardList className="w-3 h-3" /> Collections
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setPartnerAccessFor(emp)}
                       className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
                         emp.partnerAccessEnabled
@@ -789,6 +812,188 @@ export const EmployeesPage: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Employee Collections Drawer: Recently Assigned vs Already Done */}
+      {collectionsFor && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-[1px]"
+          onClick={() => setCollectionsFor(null)}
+        >
+          <div
+            className="w-full max-w-2xl bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <ClipboardList className="w-4 h-4 text-amber-600" />
+                  {collectionsFor.fullName} · Collections
+                </h2>
+                <p className="text-[11px] text-slate-500 font-mono">
+                  {collectionsFor.employeeCode} · {collectionsFor.district}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCollectionsFor(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-900"
+                aria-label="Close collections drawer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="px-6 pt-4 pb-3 border-b border-slate-100 flex items-center justify-between gap-3">
+              <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setCollectionTab('RECENTLY_ASSIGNED')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                    collectionTab === 'RECENTLY_ASSIGNED'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Recently Assigned ({collectionsQuery.data?.data?.counts?.recentlyAssigned ?? 0})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCollectionTab('ALREADY_DONE')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                    collectionTab === 'ALREADY_DONE'
+                      ? 'bg-white text-emerald-800 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Already Done ({collectionsQuery.data?.data?.counts?.alreadyDone ?? 0})
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => collectionsQuery.refetch()}
+                disabled={collectionsQuery.isFetching}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3 h-3 ${collectionsQuery.isFetching ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6 space-y-3">
+              {collectionsQuery.isLoading ? (
+                <div className="space-y-3 animate-pulse">
+                  <div className="h-24 rounded-2xl bg-slate-100" />
+                  <div className="h-24 rounded-2xl bg-slate-100" />
+                </div>
+              ) : collectionsQuery.isError ? (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700">
+                  Could not load employee collections.
+                </div>
+              ) : (
+                (() => {
+                  const list =
+                    collectionTab === 'RECENTLY_ASSIGNED'
+                      ? collectionsQuery.data?.data?.recentlyAssigned || []
+                      : collectionsQuery.data?.data?.alreadyDone || [];
+
+                  if (!list.length) {
+                    return (
+                      <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-400">
+                        {collectionTab === 'RECENTLY_ASSIGNED'
+                          ? 'No pending assigned collections right now.'
+                          : 'No completed / checked collections recorded yet.'}
+                      </div>
+                    );
+                  }
+
+                  return list.map((item: any) => {
+                    const price = item.finalAmount ?? item.quotedAmount ?? 0;
+                    const place = [item.pickupAddress?.area, item.pickupAddress?.city, item.pickupAddress?.pincode]
+                      .filter(Boolean)
+                      .join(', ');
+                    return (
+                      <div
+                        key={item.requestId}
+                        className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-xs font-bold text-slate-900">{item.requestNumber}</span>
+                              <span className="px-2 py-0.5 rounded-full border border-slate-200 bg-white text-[10px] font-bold text-slate-700">
+                                {String(item.status || '').replace(/_/g, ' ')}
+                              </span>
+                              {item.outcome && (
+                                <span
+                                  className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                                    item.outcome === 'AGREED'
+                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                                  }`}
+                                >
+                                  {item.outcome}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-sm font-bold text-slate-900 mt-1">
+                              {[item.device?.brandName, item.device?.modelName].filter(Boolean).join(' ')}{' '}
+                              {item.device?.storage && (
+                                <span className="text-xs font-semibold text-slate-500">({item.device.storage})</span>
+                              )}
+                            </p>
+                          </div>
+
+                          <div className="text-right">
+                            <p className="text-sm font-black text-slate-900">₹{Number(price).toLocaleString('en-IN')}</p>
+                            {item.finalAmount != null && item.finalAmount !== item.quotedAmount && (
+                              <p className="text-[11px] text-slate-500">
+                                Quoted: ₹{Number(item.quotedAmount || 0).toLocaleString('en-IN')}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-600">
+                          <div>
+                            <span className="font-semibold text-slate-800">{item.customer?.fullName || '—'}</span>
+                            {item.customer?.phone && <span className="block text-[11px]">{item.customer.phone}</span>}
+                          </div>
+                          <div className="flex items-center gap-1 text-[11px] text-slate-500 sm:justify-end">
+                            <Clock className="w-3 h-3 text-slate-400" />
+                            {new Date(item.checkedAt || item.updatedAt || item.createdAt).toLocaleString('en-IN', {
+                              day: 'numeric',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </div>
+                        </div>
+
+                        {place && (
+                          <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                            <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                            {place}
+                          </p>
+                        )}
+
+                        <div className="flex justify-end pt-1">
+                          <Link
+                            to={`/requests/${item.requestId}`}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 hover:text-amber-800"
+                          >
+                            Open full request <ExternalLink className="w-3.5 h-3.5" />
+                          </Link>
+                        </div>
+                      </div>
+                    );
+                  });
+                })()
+              )}
+            </div>
           </div>
         </div>
       )}
