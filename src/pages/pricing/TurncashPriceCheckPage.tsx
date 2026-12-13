@@ -35,6 +35,10 @@ interface Change {
   turncashModel: string;
   turncashVariant: string;
   url?: string;
+  turncashSitePrice?: number;
+  dofyPrice?: number;
+  cashifyPrice?: number;
+  lowestSource?: 'TURNCASH' | 'DOFY' | 'CASHIFY';
 }
 
 interface Summary {
@@ -109,16 +113,18 @@ const spelledDifferently = (ours: string, theirs: string, brand: string) => {
   return key(ours) !== key(theirs);
 };
 
-type PriceSource = 'TURNCASH' | 'DOFY' | 'CASHIFY';
+type PriceSource = 'TURNCASH' | 'DOFY' | 'CASHIFY' | 'LOWEST_ALL';
 
 const SOURCE_META: Record<PriceSource, { label: string; domain: string }> = {
   TURNCASH: { label: 'Turncash', domain: 'turncash.in' },
   DOFY: { label: 'Dofy', domain: 'dofy.in' },
   CASHIFY: { label: 'Cashify', domain: 'cashify.in' },
+  LOWEST_ALL: { label: 'Lowest (All 3)', domain: 'turncash + dofy + cashify' },
 };
 
 const COMPETITOR_BRANDS = [
-  { slug: 'apple', label: 'Apple' },
+  { slug: '', label: 'All brands (2,000+ variants)' },
+  { slug: 'apple', label: 'Apple (fast)' },
   { slug: 'samsung', label: 'Samsung' },
   { slug: 'oneplus', label: 'OnePlus' },
   { slug: 'google', label: 'Google' },
@@ -133,7 +139,6 @@ const COMPETITOR_BRANDS = [
   { slug: 'infinix', label: 'Infinix' },
   { slug: 'tecno', label: 'Tecno' },
   { slug: 'nokia', label: 'Nokia' },
-  { slug: '', label: 'All brands (slower)' },
 ];
 
 type Tab = 'all' | 'higher' | 'lower';
@@ -145,7 +150,8 @@ type Tab = 'all' | 'higher' | 'lower';
 export const TurncashPriceCheckPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [source, setSource] = useState<PriceSource>('TURNCASH');
-  const [scanBrand, setScanBrand] = useState<string>('apple');
+  const [scanBrand, setScanBrand] = useState<string>('');
+  const [bgScanning, setBgScanning] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('all');
   const [brand, setBrand] = useState('');
@@ -193,6 +199,27 @@ export const TurncashPriceCheckPage: React.FC = () => {
     setPage(1);
   }, [sync?._id, sync?.status]);
 
+  const scanStatusQuery = useQuery<{
+    data: { running: boolean; source: PriceSource | null; lastError: string | null; lastSyncId: string | null };
+  }>({
+    queryKey: ['turncash-scan-status'],
+    queryFn: async () => (await apiClient.get('/pricing/turncash/scan-status')).data,
+    refetchInterval: bgScanning ? 3000 : false,
+    enabled: bgScanning,
+  });
+
+  useEffect(() => {
+    const st = scanStatusQuery.data?.data;
+    if (!st) return;
+    if (bgScanning && !st.running) {
+      setBgScanning(false);
+      queryClient.invalidateQueries({ queryKey: ['turncash-syncs', source] });
+      if (st.lastSyncId) {
+        setSelectedId(st.lastSyncId);
+      }
+    }
+  }, [bgScanning, scanStatusQuery.data, queryClient, source]);
+
   const showSync = (data: Sync) => {
     queryClient.setQueryData(['turncash-sync', data._id], { data });
     queryClient.invalidateQueries({ queryKey: ['turncash-syncs', source] });
@@ -200,14 +227,23 @@ export const TurncashPriceCheckPage: React.FC = () => {
   };
 
   const scan = useMutation({
-    mutationFn: async () =>
-      (
+    mutationFn: async () => {
+      const useAsync = source !== 'TURNCASH' && !scanBrand;
+      const res = (
         await apiClient.post('/pricing/turncash/scan', {
           source,
           ...(source !== 'TURNCASH' && scanBrand ? { brandSlug: scanBrand } : {}),
+          ...(useAsync ? { async: true } : {}),
         })
-      ).data.data as Sync,
+      ).data;
+      if (res?.async) return null;
+      return res.data as Sync;
+    },
     onSuccess: (data) => {
+      if (!data) {
+        setBgScanning(true);
+        return;
+      }
       setTab('all');
       setBrand('');
       setSearch('');
@@ -272,6 +308,20 @@ export const TurncashPriceCheckPage: React.FC = () => {
       return next;
     });
 
+  const selectOnlyLower = () => {
+    setPicked(new Set((sync?.changes || []).filter((c) => c.turncashPrice < c.ourPrice).map((c) => c.variantId)));
+    setTab('lower');
+  };
+  const selectOnlyHigher = () => {
+    setPicked(new Set((sync?.changes || []).filter((c) => c.turncashPrice > c.ourPrice).map((c) => c.variantId)));
+    setTab('higher');
+  };
+  const selectAllChanges = () => {
+    setPicked(new Set((sync?.changes || []).map((c) => c.variantId)));
+    setTab('all');
+  };
+  const clearPicked = () => setPicked(new Set());
+
   const appliedIds = useMemo(() => {
     const set = new Map<string, number>();
     for (const m of sync?.applied?.models || []) for (const v of m.variants) if (v.priceBefore !== v.priceAfter) set.set(v.variantId, v.priceAfter);
@@ -310,18 +360,18 @@ export const TurncashPriceCheckPage: React.FC = () => {
           <button
             type="button"
             onClick={() => scan.mutate()}
-            disabled={scan.isPending}
+            disabled={scan.isPending || bgScanning}
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-bold shadow-sm hover:bg-emerald-700 disabled:opacity-70 whitespace-nowrap"
           >
-            {scan.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-            {scan.isPending ? `Reading ${sourceMeta.domain}…` : `Scan ${sourceMeta.label} now`}
+            {scan.isPending || bgScanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+            {scan.isPending || bgScanning ? `Reading ${sourceMeta.domain}…` : `Scan ${sourceMeta.label} now`}
           </button>
         </div>
       </div>
 
       {/* Competitor Source Switcher */}
-      <div className="inline-flex rounded-2xl border border-slate-200 bg-slate-100 p-1">
-        {(['TURNCASH', 'DOFY', 'CASHIFY'] as PriceSource[]).map((s) => (
+      <div className="inline-flex flex-wrap rounded-2xl border border-slate-200 bg-slate-100 p-1 gap-1">
+        {(['TURNCASH', 'DOFY', 'CASHIFY', 'LOWEST_ALL'] as PriceSource[]).map((s) => (
           <button
             key={s}
             type="button"
@@ -338,7 +388,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            {SOURCE_META[s].label} ({SOURCE_META[s].domain})
+            {s === 'LOWEST_ALL' ? 'Compare All 3 · Lowest Price' : `${SOURCE_META[s].label} (${SOURCE_META[s].domain})`}
           </button>
         ))}
       </div>
@@ -412,10 +462,12 @@ export const TurncashPriceCheckPage: React.FC = () => {
       </div>
       )}
 
-      {scan.isPending && (
+      {(scan.isPending || bgScanning) && (
         <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-600 flex items-center gap-2" role="status">
-          <Loader2 className="w-4 h-4 animate-spin text-emerald-600" /> Reading Turncash’s current prices for every phone and checking them against their brand pages. This
-          usually takes under a minute.
+          <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+          {bgScanning
+            ? `Scanning all 2,000+ phone variants on ${sourceMeta.domain} in the background… Results will appear automatically when ready.`
+            : `Reading ${sourceMeta.domain}’s current prices and checking them against our catalogue.`}
         </div>
       )}
       {scan.isError && (
@@ -424,10 +476,10 @@ export const TurncashPriceCheckPage: React.FC = () => {
         </div>
       )}
 
-      {!currentId && !history.isLoading && !scan.isPending && (
+      {!currentId && !history.isLoading && !scan.isPending && !bgScanning && (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
           <Scale className="w-8 h-8 mx-auto text-slate-300 mb-2" />
-          No scans yet. Click <b>Scan Turncash now</b> to compare all phone prices.
+          No {sourceMeta.label} scans yet. Click <b>Scan {sourceMeta.label} now</b> to compare phone prices.
         </div>
       )}
 
@@ -447,9 +499,8 @@ export const TurncashPriceCheckPage: React.FC = () => {
                 {sync.scannedBy?.name ? <span className="font-medium text-slate-500"> · by {sync.scannedBy.name}</span> : null}
               </p>
               <p className="mt-0.5">
-                Read {sync.turncash.phones.toLocaleString('en-IN')} phones ({sync.turncash.variants.toLocaleString('en-IN')} variants) from turncash.in
-                {sync.turncash.revision != null ? `, price list revision ${sync.turncash.revision}` : ''}. All {sync.turncash.modelsOnPages.toLocaleString('en-IN')} phones on
-                their {sync.turncash.brandPages} brand pages were found in their prices.
+                Read {sync.turncash.phones.toLocaleString('en-IN')} phones ({sync.turncash.variants.toLocaleString('en-IN')} variants) from {sourceMeta.domain}
+                {sync.turncash.revision != null ? `, price list revision ${sync.turncash.revision}` : ''}.
               </p>
             </div>
             <StatusPill sync={sync} />
@@ -507,10 +558,44 @@ export const TurncashPriceCheckPage: React.FC = () => {
           {/* Totals */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Stat label="Variants compared" value={sync.summary.compared} />
-            <Stat label="Same as Turncash" value={sync.summary.same} tone="emerald" />
-            <Stat label="Turncash pays more (ours lower)" value={sync.summary.turncashHigher} tone="sky" icon={<ArrowUpRight className="w-3.5 h-3.5" />} />
-            <Stat label="Turncash pays less (ours higher)" value={sync.summary.turncashLower} tone="rose" icon={<ArrowDownRight className="w-3.5 h-3.5" />} />
+            <Stat label={`Same as ${sourceMeta.label}`} value={sync.summary.same} tone="emerald" />
+            <Stat label={`${sourceMeta.label} pays more (ours lower)`} value={sync.summary.turncashHigher} tone="sky" icon={<ArrowUpRight className="w-3.5 h-3.5" />} />
+            <Stat label={`${sourceMeta.label} pays less (ours higher)`} value={sync.summary.turncashLower} tone="rose" icon={<ArrowDownRight className="w-3.5 h-3.5" />} />
           </div>
+
+          {editable && sync.changes.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-xs">
+              <span className="font-bold text-slate-600 mr-1">Quick select to apply:</span>
+              <button
+                type="button"
+                onClick={selectOnlyLower}
+                className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 font-bold text-rose-700 hover:bg-rose-100"
+              >
+                Only Lower Prices ({sync.summary.turncashLower})
+              </button>
+              <button
+                type="button"
+                onClick={selectOnlyHigher}
+                className="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 font-bold text-blue-700 hover:bg-blue-100"
+              >
+                Only Higher Prices ({sync.summary.turncashHigher})
+              </button>
+              <button
+                type="button"
+                onClick={selectAllChanges}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Select All ({sync.changes.length})
+              </button>
+              <button
+                type="button"
+                onClick={clearPicked}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-500 hover:bg-slate-50"
+              >
+                Clear
+              </button>
+            </div>
+          )}
 
           {/* Filters */}
           <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center gap-3">
@@ -577,7 +662,16 @@ export const TurncashPriceCheckPage: React.FC = () => {
                     <th className="px-4 py-3">Phone</th>
                     <th className="px-4 py-3">Variant</th>
                     <th className="px-4 py-3 text-right">Our price</th>
-                    <th className="px-4 py-3 text-right">{sourceMeta.label} price</th>
+                    {source === 'LOWEST_ALL' ? (
+                      <>
+                        <th className="px-4 py-3 text-right">Turncash</th>
+                        <th className="px-4 py-3 text-right">Dofy</th>
+                        <th className="px-4 py-3 text-right">Cashify</th>
+                        <th className="px-4 py-3 text-right">Lowest Price</th>
+                      </>
+                    ) : (
+                      <th className="px-4 py-3 text-right">{sourceMeta.label} price</th>
+                    )}
                     <th className="px-4 py-3 text-right">Difference</th>
                     <th className="px-4 py-3">{editable ? sourceMeta.label : 'Result'}</th>
                   </tr>
@@ -585,8 +679,8 @@ export const TurncashPriceCheckPage: React.FC = () => {
                 <tbody className="divide-y divide-slate-100">
                   {pageRows.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-6 py-12 text-center text-slate-400">
-                        {sync.changes.length === 0 ? 'Every price is the same as Turncash’s.' : 'No differences match your filters.'}
+                      <td colSpan={source === 'LOWEST_ALL' ? 10 : 7} className="px-6 py-12 text-center text-slate-400">
+                        {sync.changes.length === 0 ? `Every price matches ${sourceMeta.label}.` : 'No differences match your filters.'}
                       </td>
                     </tr>
                   ) : (
@@ -619,7 +713,23 @@ export const TurncashPriceCheckPage: React.FC = () => {
                           </td>
                           <td className="px-4 py-2.5 font-mono text-slate-700 whitespace-nowrap">{c.variant}</td>
                           <td className="px-4 py-2.5 text-right font-mono text-slate-700">{inr(c.ourPrice)}</td>
-                          <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">{inr(c.turncashPrice)}</td>
+                          {source === 'LOWEST_ALL' ? (
+                            <>
+                              <td className="px-4 py-2.5 text-right font-mono text-slate-600">{c.turncashSitePrice ? inr(c.turncashSitePrice) : '—'}</td>
+                              <td className="px-4 py-2.5 text-right font-mono text-slate-600">{c.dofyPrice ? inr(c.dofyPrice) : '—'}</td>
+                              <td className="px-4 py-2.5 text-right font-mono text-slate-600">{c.cashifyPrice ? inr(c.cashifyPrice) : '—'}</td>
+                              <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                                {inr(c.turncashPrice)}
+                                {c.lowestSource && (
+                                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-800">
+                                    {c.lowestSource}
+                                  </span>
+                                )}
+                              </td>
+                            </>
+                          ) : (
+                            <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">{inr(c.turncashPrice)}</td>
+                          )}
                           <td className={`px-4 py-2.5 text-right font-mono font-bold whitespace-nowrap ${diff > 0 ? 'text-sky-700' : 'text-rose-700'}`}>
                             {diff > 0 ? '+' : '−'}
                             {inr(Math.abs(diff))}
@@ -731,7 +841,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
               disabled={picked.size === 0 || stale}
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 disabled:opacity-50"
             >
-              <CheckCircle2 className="w-4 h-4" /> Update {picked.size} price{picked.size === 1 ? '' : 's'} to Turncash’s
+              <CheckCircle2 className="w-4 h-4" /> Update {picked.size} price{picked.size === 1 ? '' : 's'} to {sourceMeta.label}’s
             </button>
           </div>
         </div>
