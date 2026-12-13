@@ -18,6 +18,7 @@ import { EnquiriesPage } from './pages/enquiries/EnquiriesPage';
 import { AuditLogsPage } from './pages/dashboard/AuditLogsPage';
 import { CustomerLoginsPage } from './pages/dashboard/CustomerLoginsPage';
 import { DoorstepChecksPage } from './pages/doorstep/DoorstepChecksPage';
+import { VendorsPage } from './pages/vendors/VendorsPage';
 import { useAuth } from './context/AuthContext';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -56,6 +57,7 @@ export const App: React.FC = () => {
         <Route path="requests" element={<RequestsListPage />} />
         <Route path="requests/:id" element={<RequestDetailPage />} />
         <Route path="employees" element={<EmployeesPage />} />
+        <Route path="vendors" element={<VendorsPage />} />
         <Route path="doorstep-checks" element={<DoorstepChecksPage />} />
         <Route path="catalogue" element={<ModelsPage />} />
         <Route path="catalogue/brands" element={<BrandsPage />} />
