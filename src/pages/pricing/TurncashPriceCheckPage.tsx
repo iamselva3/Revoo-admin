@@ -150,7 +150,7 @@ type Tab = 'all' | 'higher' | 'lower';
  */
 export const TurncashPriceCheckPage: React.FC = () => {
   const queryClient = useQueryClient();
-  const [source, setSource] = useState<PriceSource>('TURNCASH');
+  const source: PriceSource = 'HIGHEST_ALL';
   const [scanBrand, setScanBrand] = useState<string>('');
   const [bgScanning, setBgScanning] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -173,16 +173,6 @@ export const TurncashPriceCheckPage: React.FC = () => {
   const history = useQuery<{ data: SyncListItem[]; meta: { scanValidMinutes: number } }>({
     queryKey: ['turncash-syncs', source],
     queryFn: async () => (await apiClient.get('/pricing/turncash/syncs', { params: { source } })).data,
-  });
-  const autoSync = useQuery<{ data: AutoSyncState }>({
-    queryKey: ['turncash-auto-sync'],
-    queryFn: async () => (await apiClient.get('/pricing/turncash/auto-sync')).data,
-  });
-  const toggleAutoSync = useMutation({
-    mutationFn: async (enabled: boolean) => (await apiClient.put('/pricing/turncash/auto-sync', { enabled })).data.data as AutoSyncState,
-    onSuccess: (data) => {
-      queryClient.setQueryData(['turncash-auto-sync'], { data });
-    },
   });
   const currentId = selectedId ?? history.data?.data[0]?._id ?? null;
   const validMinutes = history.data?.meta.scanValidMinutes ?? 60;
@@ -229,11 +219,11 @@ export const TurncashPriceCheckPage: React.FC = () => {
 
   const scan = useMutation({
     mutationFn: async () => {
-      const useAsync = source !== 'TURNCASH' && !scanBrand;
+      const useAsync = !scanBrand;
       const res = (
         await apiClient.post('/pricing/turncash/scan', {
           source,
-          ...(source !== 'TURNCASH' && scanBrand ? { brandSlug: scanBrand } : {}),
+          ...(scanBrand ? { brandSlug: scanBrand } : {}),
           ...(useAsync ? { async: true } : {}),
         })
       ).data;
@@ -344,20 +334,18 @@ export const TurncashPriceCheckPage: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {source !== 'TURNCASH' && (
-            <select
-              value={scanBrand}
-              onChange={(e) => setScanBrand(e.target.value)}
-              aria-label="Brand to scan"
-              className="px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-            >
-              {COMPETITOR_BRANDS.map((b) => (
-                <option key={b.slug || 'all'} value={b.slug}>
-                  {b.label}
-                </option>
-              ))}
-            </select>
-          )}
+          <select
+            value={scanBrand}
+            onChange={(e) => setScanBrand(e.target.value)}
+            aria-label="Brand to scan"
+            className="px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+          >
+            {COMPETITOR_BRANDS.map((b) => (
+              <option key={b.slug || 'all'} value={b.slug}>
+                {b.label}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             onClick={() => scan.mutate()}
@@ -370,32 +358,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Competitor Source Switcher */}
-      <div className="inline-flex flex-wrap rounded-2xl border border-slate-200 bg-slate-100 p-1 gap-1">
-        {(['TURNCASH', 'DOFY', 'CASHIFY', 'HIGHEST_ALL'] as PriceSource[]).map((s) => (
-          <button
-            key={s}
-            type="button"
-            onClick={() => {
-              setSource(s);
-              setSelectedId(null);
-              setTab('all');
-              setBrand('');
-              setSearch('');
-            }}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
-              source === s
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {s === 'HIGHEST_ALL' ? 'Compare All 3 · Highest Price' : `${SOURCE_META[s].label} (${SOURCE_META[s].domain})`}
-          </button>
-        ))}
-      </div>
-
-      {/* Manual-Only Mode Notice (Turncash Auto-Sync & 11 AM / 6 PM IST schedule OFF) */}
-      {source === 'TURNCASH' && (
+      {/* Manual-Only Mode Notice (Auto-Sync & 11 AM / 6 PM IST schedule OFF) */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3">
           <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-amber-50 text-amber-700">
@@ -403,9 +366,9 @@ export const TurncashPriceCheckPage: React.FC = () => {
           </div>
           <div className="text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-bold text-slate-900">Turncash Auto-Sync</span>
+              <span className="text-sm font-bold text-slate-900">Compare All 3 · Highest Price</span>
               <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
-                OFF · Manual Only
+                Auto-Sync OFF · Manual Only
               </span>
             </div>
             <p className="text-slate-500 mt-0.5">
@@ -414,7 +377,6 @@ export const TurncashPriceCheckPage: React.FC = () => {
           </div>
         </div>
       </div>
-      )}
 
       {(scan.isPending || bgScanning) && (
         <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-600 flex items-center gap-2" role="status">

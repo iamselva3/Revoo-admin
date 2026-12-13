@@ -110,9 +110,9 @@ export const RequestDetailPage: React.FC = () => {
       setFinalOfferAmount((request as any).doorstepCheck?.finalAmount || request.indicativeEstimate?.estimatedAmount || 0);
       setPaymentAmount(
         request.activeOfferId?.finalOfferedAmount ||
-          (request as any).doorstepCheck?.finalAmount ||
-          request.indicativeEstimate?.estimatedAmount ||
-          0
+        (request as any).doorstepCheck?.finalAmount ||
+        request.indicativeEstimate?.estimatedAmount ||
+        0
       );
       setReturnTracking(`RET-${request.requestNumber ? request.requestNumber.replace(/^REV-/i, 'GENIE-') : ''}`);
       if (request.scheduledPickupDate) {
@@ -340,11 +340,10 @@ export const RequestDetailPage: React.FC = () => {
           )}
           <span className="text-xs text-slate-500">Current Status:</span>
           <span
-            className={`px-3 py-1 text-xs font-bold rounded-full uppercase tracking-wider ${
-              request.status === 'RECEIVED_BY_PARTNER'
+            className={`px-3 py-1 text-xs font-bold rounded-full uppercase tracking-wider ${request.status === 'RECEIVED_BY_PARTNER'
                 ? 'bg-teal-700 text-white'
                 : 'bg-slate-900 text-white'
-            }`}
+              }`}
           >
             {request.status === 'RECEIVED_BY_PARTNER'
               ? 'RECEIVED BY PARTNER · DEAL CLOSED'
@@ -785,37 +784,37 @@ export const RequestDetailPage: React.FC = () => {
               request.status === 'UNDER_REVIEW' ||
               request.status === 'COLLECTION_SCHEDULED' ||
               request.status === 'ASSIGNED_FOR_COLLECTION') && (
-              <button
-                onClick={() => setActiveModal('ASSIGN_COLLECTION')}
-                className="w-full py-2.5 px-3 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm"
-              >
-                <Truck className="w-4 h-4" />
-                {request.assignedCollector?.staffName ? 'Reassign Collection Staff' : 'Assign Collection Staff'}
-              </button>
-            )}
+                <button
+                  onClick={() => setActiveModal('ASSIGN_COLLECTION')}
+                  className="w-full py-2.5 px-3 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm"
+                >
+                  <Truck className="w-4 h-4" />
+                  {request.assignedCollector?.staffName ? 'Reassign Collection Staff' : 'Assign Collection Staff'}
+                </button>
+              )}
 
             {/* Action 2: Mark as Collected or Reject (Pre-partner submission fallback) */}
             {(request.status === 'SUBMITTED' ||
               request.status === 'UNDER_REVIEW' ||
               request.status === 'COLLECTION_SCHEDULED' ||
               request.status === 'ASSIGNED_FOR_COLLECTION') && (
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  onClick={() => handleUpdateCollectionStatus('COLLECTED')}
-                  disabled={mutation.isPending}
-                  className="py-2.5 px-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-50"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Mark as Collected
-                </button>
-                <button
-                  onClick={() => handleUpdateCollectionStatus('CANCELLED')}
-                  disabled={mutation.isPending}
-                  className="py-2.5 px-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-50"
-                >
-                  Reject Pickup
-                </button>
-              </div>
-            )}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={() => handleUpdateCollectionStatus('COLLECTED')}
+                    disabled={mutation.isPending}
+                    className="py-2.5 px-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Mark as Collected
+                  </button>
+                  <button
+                    onClick={() => handleUpdateCollectionStatus('CANCELLED')}
+                    disabled={mutation.isPending}
+                    className="py-2.5 px-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-50"
+                  >
+                    Reject Pickup
+                  </button>
+                </div>
+              )}
 
             {/* Action 3: Collected -> Doorstep Payout OR Hub Check-in / Inspection */}
             {request.status === 'COLLECTED' && (
@@ -1031,37 +1030,37 @@ export const RequestDetailPage: React.FC = () => {
                     {staffRecommendations.slice(0, 4).map((emp: any) => {
                       const isSelected = collectionStaff === emp.fullName || selectedStaffId === emp._id;
                       const displayRequestNumber = request.requestNumber ? request.requestNumber.replace(/^REV-/i, 'GENIE-') : '';
-  const invoiceNumber = `GENIE-INV-${displayRequestNumber.replace(/^GENIE-/i, '')}`;
-  const latestAgreedCheck = doorstepChecks?.find((c) => c.outcome === 'AGREED');
-  const finalizedAmount =
-    request.paymentId?.amount ??
-    latestAgreedCheck?.finalAmount ??
-    (request as any).doorstepCheck?.finalAmount ??
-    request.activeOfferId?.finalOfferedAmount ??
-    request.indicativeEstimate?.estimatedAmount ??
-    0;
-  const customerEmail = request.customerDetails?.email || (request.userId as any)?.email || '';
-  const canPrintInvoice =
-    request.status === 'RECEIVED_BY_PARTNER' ||
-    request.status === 'COLLECTED' ||
-    request.status === 'RECEIVED_AT_INSPECTION_CENTRE' ||
-    request.status === 'UNDER_INSPECTION' ||
-    request.status === 'OFFER_ACCEPTED' ||
-    request.status === 'PAYMENT_COMPLETED' ||
-    (request as any).doorstepCheck?.outcome === 'AGREED';
+                      const invoiceNumber = `GENIE-INV-${displayRequestNumber.replace(/^GENIE-/i, '')}`;
+                      const latestAgreedCheck = doorstepChecks?.find((c) => c.outcome === 'AGREED');
+                      const finalizedAmount =
+                        request.paymentId?.amount ??
+                        latestAgreedCheck?.finalAmount ??
+                        (request as any).doorstepCheck?.finalAmount ??
+                        request.activeOfferId?.finalOfferedAmount ??
+                        request.indicativeEstimate?.estimatedAmount ??
+                        0;
+                      const customerEmail = request.customerDetails?.email || (request.userId as any)?.email || '';
+                      const canPrintInvoice =
+                        request.status === 'RECEIVED_BY_PARTNER' ||
+                        request.status === 'COLLECTED' ||
+                        request.status === 'RECEIVED_AT_INSPECTION_CENTRE' ||
+                        request.status === 'UNDER_INSPECTION' ||
+                        request.status === 'OFFER_ACCEPTED' ||
+                        request.status === 'PAYMENT_COMPLETED' ||
+                        (request as any).doorstepCheck?.outcome === 'AGREED';
 
-  const handlePrintInvoice = () => {
-    document.body.classList.add('printing-invoice');
-    const cleanup = () => {
-      document.body.classList.remove('printing-invoice');
-      window.removeEventListener('afterprint', cleanup);
-    };
-    window.addEventListener('afterprint', cleanup);
-    window.print();
-    setTimeout(cleanup, 1500);
-  };
+                      const handlePrintInvoice = () => {
+                        document.body.classList.add('printing-invoice');
+                        const cleanup = () => {
+                          document.body.classList.remove('printing-invoice');
+                          window.removeEventListener('afterprint', cleanup);
+                        };
+                        window.addEventListener('afterprint', cleanup);
+                        window.print();
+                        setTimeout(cleanup, 1500);
+                      };
 
-  return (
+                      return (
                         <div
                           key={emp._id}
                           onClick={() => {
@@ -1072,8 +1071,8 @@ export const RequestDetailPage: React.FC = () => {
                             );
                           }}
                           className={`p-2.5 rounded-xl border text-xs cursor-pointer transition-all flex items-center justify-between ${isSelected
-                              ? 'bg-amber-50/80 border-amber-500 shadow-sm ring-1 ring-amber-500'
-                              : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70 hover:border-slate-300'
+                            ? 'bg-amber-50/80 border-amber-500 shadow-sm ring-1 ring-amber-500'
+                            : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70 hover:border-slate-300'
                             }`}
                         >
                           <div className="flex-1 min-w-0 pr-2">
