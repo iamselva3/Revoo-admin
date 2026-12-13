@@ -39,6 +39,7 @@ interface Change {
   dofyPrice?: number;
   cashifyPrice?: number;
   lowestSource?: 'TURNCASH' | 'DOFY' | 'CASHIFY';
+  highestSource?: 'TURNCASH' | 'DOFY' | 'CASHIFY';
 }
 
 interface Summary {
@@ -86,7 +87,7 @@ interface Sync extends SyncListItem {
 
 interface AutoSyncState {
   enabled: boolean;
-  mode: 'LIVE_1M' | 'SCHEDULED_11_18_IST';
+  mode: 'MANUAL_ONLY' | 'LIVE_1M' | 'SCHEDULED_11_18_IST';
   schedule: string[];
   lastSlotKey: string;
   lastProbeKey: string;
@@ -113,13 +114,13 @@ const spelledDifferently = (ours: string, theirs: string, brand: string) => {
   return key(ours) !== key(theirs);
 };
 
-type PriceSource = 'TURNCASH' | 'DOFY' | 'CASHIFY' | 'LOWEST_ALL';
+type PriceSource = 'TURNCASH' | 'DOFY' | 'CASHIFY' | 'HIGHEST_ALL';
 
 const SOURCE_META: Record<PriceSource, { label: string; domain: string }> = {
   TURNCASH: { label: 'Turncash', domain: 'turncash.in' },
   DOFY: { label: 'Dofy', domain: 'dofy.in' },
   CASHIFY: { label: 'Cashify', domain: 'cashify.in' },
-  LOWEST_ALL: { label: 'Lowest (All 3)', domain: 'turncash + dofy + cashify' },
+  HIGHEST_ALL: { label: 'Highest (All 3)', domain: 'turncash + dofy + cashify' },
 };
 
 const COMPETITOR_BRANDS = [
@@ -371,7 +372,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
 
       {/* Competitor Source Switcher */}
       <div className="inline-flex flex-wrap rounded-2xl border border-slate-200 bg-slate-100 p-1 gap-1">
-        {(['TURNCASH', 'DOFY', 'CASHIFY', 'LOWEST_ALL'] as PriceSource[]).map((s) => (
+        {(['TURNCASH', 'DOFY', 'CASHIFY', 'HIGHEST_ALL'] as PriceSource[]).map((s) => (
           <button
             key={s}
             type="button"
@@ -388,76 +389,29 @@ export const TurncashPriceCheckPage: React.FC = () => {
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            {s === 'LOWEST_ALL' ? 'Compare All 3 · Lowest Price' : `${SOURCE_META[s].label} (${SOURCE_META[s].domain})`}
+            {s === 'HIGHEST_ALL' ? 'Compare All 3 · Highest Price' : `${SOURCE_META[s].label} (${SOURCE_META[s].domain})`}
           </button>
         ))}
       </div>
 
-      {/* Live 1-Min Auto-Sync vs Scheduled 11:00 AM & 6:00 PM IST Toggle (Turncash) */}
+      {/* Manual-Only Mode Notice (Turncash Auto-Sync & 11 AM / 6 PM IST schedule OFF) */}
       {source === 'TURNCASH' && (
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div
-            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-              autoSync.data?.data.enabled === false ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-600'
-            }`}
-          >
+          <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-amber-50 text-amber-700">
             <Power className="w-4 h-4" />
           </div>
           <div className="text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-bold text-slate-900">Turncash Auto-Sync</span>
-              <span
-                className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                  autoSync.isLoading
-                    ? 'bg-slate-100 text-slate-500'
-                    : autoSync.data?.data.enabled
-                      ? 'bg-emerald-100 text-emerald-700'
-                      : 'bg-amber-100 text-amber-800'
-                }`}
-              >
-                {autoSync.isLoading
-                  ? 'Loading…'
-                  : autoSync.data?.data.enabled
-                    ? 'ON · Live every 1 min'
-                    : 'OFF · 11:00 AM & 6:00 PM IST only'}
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
+                OFF · Manual Only
               </span>
             </div>
             <p className="text-slate-500 mt-0.5">
-              {autoSync.data?.data.enabled
-                ? 'Live sync is ON: checks turncash.in every minute and updates changed phone prices automatically (plus full checks at 11:00 AM & 6:00 PM IST).'
-                : 'Live 1-minute sync is OFF: automatically checks and updates Turncash price changes only twice daily at 11:00 AM and 6:00 PM IST.'}
+              Automatic syncing (both Turncash 1-minute live sync and 11:00 AM / 6:00 PM IST scheduled updates) is turned OFF. Prices only update when you manually scan, compare, and click Update.
             </p>
-            {(autoSync.data?.data.lastCheckedAt || autoSync.data?.data.lastRunAt) && (
-              <p className="text-[11px] text-slate-500 mt-1">
-                {autoSync.data?.data.lastCheckedAt ? (
-                  <>Last checked: <b>{when(autoSync.data.data.lastCheckedAt)}</b></>
-                ) : (
-                  <>Last updated run: <b>{when(autoSync.data.data.lastRunAt!)}</b></>
-                )}
-                {autoSync.data?.data.lastSummary ? ` · ${autoSync.data.data.lastSummary}` : ''}
-              </p>
-            )}
           </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {autoSync.data?.data && (
-            <button
-              type="button"
-              disabled={toggleAutoSync.isPending}
-              onClick={() => toggleAutoSync.mutate(!autoSync.data!.data.enabled)}
-              role="switch"
-              aria-checked={autoSync.data.data.enabled}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap disabled:opacity-60 ${
-                autoSync.data.data.enabled
-                  ? 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                  : 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
-              }`}
-            >
-              {toggleAutoSync.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Power className="w-3.5 h-3.5" />}
-              {autoSync.data.data.enabled ? 'Turn Auto-Sync OFF (11 AM & 6 PM only)' : 'Turn Live Auto-Sync ON (1 min)'}
-            </button>
-          )}
         </div>
       </div>
       )}
@@ -662,12 +616,12 @@ export const TurncashPriceCheckPage: React.FC = () => {
                     <th className="px-4 py-3">Phone</th>
                     <th className="px-4 py-3">Variant</th>
                     <th className="px-4 py-3 text-right">Our price</th>
-                    {source === 'LOWEST_ALL' ? (
+                    {source === 'HIGHEST_ALL' ? (
                       <>
                         <th className="px-4 py-3 text-right">Turncash</th>
                         <th className="px-4 py-3 text-right">Dofy</th>
                         <th className="px-4 py-3 text-right">Cashify</th>
-                        <th className="px-4 py-3 text-right">Lowest Price</th>
+                        <th className="px-4 py-3 text-right">Highest Price</th>
                       </>
                     ) : (
                       <th className="px-4 py-3 text-right">{sourceMeta.label} price</th>
@@ -679,7 +633,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
                 <tbody className="divide-y divide-slate-100">
                   {pageRows.length === 0 ? (
                     <tr>
-                      <td colSpan={source === 'LOWEST_ALL' ? 10 : 7} className="px-6 py-12 text-center text-slate-400">
+                      <td colSpan={source === 'HIGHEST_ALL' ? 10 : 7} className="px-6 py-12 text-center text-slate-400">
                         {sync.changes.length === 0 ? `Every price matches ${sourceMeta.label}.` : 'No differences match your filters.'}
                       </td>
                     </tr>
@@ -713,16 +667,16 @@ export const TurncashPriceCheckPage: React.FC = () => {
                           </td>
                           <td className="px-4 py-2.5 font-mono text-slate-700 whitespace-nowrap">{c.variant}</td>
                           <td className="px-4 py-2.5 text-right font-mono text-slate-700">{inr(c.ourPrice)}</td>
-                          {source === 'LOWEST_ALL' ? (
+                          {source === 'HIGHEST_ALL' ? (
                             <>
                               <td className="px-4 py-2.5 text-right font-mono text-slate-600">{c.turncashSitePrice ? inr(c.turncashSitePrice) : '—'}</td>
                               <td className="px-4 py-2.5 text-right font-mono text-slate-600">{c.dofyPrice ? inr(c.dofyPrice) : '—'}</td>
                               <td className="px-4 py-2.5 text-right font-mono text-slate-600">{c.cashifyPrice ? inr(c.cashifyPrice) : '—'}</td>
                               <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
                                 {inr(c.turncashPrice)}
-                                {c.lowestSource && (
-                                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-800">
-                                    {c.lowestSource}
+                                {(c.highestSource || c.lowestSource) && (
+                                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-800">
+                                    {c.highestSource || c.lowestSource}
                                   </span>
                                 )}
                               </td>
