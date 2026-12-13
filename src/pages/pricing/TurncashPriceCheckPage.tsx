@@ -109,14 +109,43 @@ const spelledDifferently = (ours: string, theirs: string, brand: string) => {
   return key(ours) !== key(theirs);
 };
 
+type PriceSource = 'TURNCASH' | 'DOFY' | 'CASHIFY';
+
+const SOURCE_META: Record<PriceSource, { label: string; domain: string }> = {
+  TURNCASH: { label: 'Turncash', domain: 'turncash.in' },
+  DOFY: { label: 'Dofy', domain: 'dofy.in' },
+  CASHIFY: { label: 'Cashify', domain: 'cashify.in' },
+};
+
+const COMPETITOR_BRANDS = [
+  { slug: 'apple', label: 'Apple' },
+  { slug: 'samsung', label: 'Samsung' },
+  { slug: 'oneplus', label: 'OnePlus' },
+  { slug: 'google', label: 'Google' },
+  { slug: 'oppo', label: 'Oppo' },
+  { slug: 'vivo', label: 'Vivo' },
+  { slug: 'xiaomi', label: 'Xiaomi' },
+  { slug: 'motorola', label: 'Motorola' },
+  { slug: 'realme', label: 'Realme' },
+  { slug: 'poco', label: 'POCO' },
+  { slug: 'iqoo', label: 'iQOO' },
+  { slug: 'nothing', label: 'Nothing' },
+  { slug: 'infinix', label: 'Infinix' },
+  { slug: 'tecno', label: 'Tecno' },
+  { slug: 'nokia', label: 'Nokia' },
+  { slug: '', label: 'All brands (slower)' },
+];
+
 type Tab = 'all' | 'higher' | 'lower';
 
 /**
- * Turncash Price Check: reads turncash.in live (each scan), compares every phone variant's top
- * price with ours and lets the admin set the chosen ones to Turncash's. Every update can be undone.
+ * Competitor Price Check: reads turncash.in, dofy.in, or cashify.in live, compares phone variant
+ * top prices with ours and lets the admin set chosen ones. Every update can be undone.
  */
 export const TurncashPriceCheckPage: React.FC = () => {
   const queryClient = useQueryClient();
+  const [source, setSource] = useState<PriceSource>('TURNCASH');
+  const [scanBrand, setScanBrand] = useState<string>('apple');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('all');
   const [brand, setBrand] = useState('');
@@ -132,9 +161,11 @@ export const TurncashPriceCheckPage: React.FC = () => {
     return () => clearInterval(t);
   }, []);
 
+  const sourceMeta = SOURCE_META[source];
+
   const history = useQuery<{ data: SyncListItem[]; meta: { scanValidMinutes: number } }>({
-    queryKey: ['turncash-syncs'],
-    queryFn: async () => (await apiClient.get('/pricing/turncash/syncs')).data,
+    queryKey: ['turncash-syncs', source],
+    queryFn: async () => (await apiClient.get('/pricing/turncash/syncs', { params: { source } })).data,
   });
   const autoSync = useQuery<{ data: AutoSyncState }>({
     queryKey: ['turncash-auto-sync'],
@@ -164,12 +195,18 @@ export const TurncashPriceCheckPage: React.FC = () => {
 
   const showSync = (data: Sync) => {
     queryClient.setQueryData(['turncash-sync', data._id], { data });
-    queryClient.invalidateQueries({ queryKey: ['turncash-syncs'] });
+    queryClient.invalidateQueries({ queryKey: ['turncash-syncs', source] });
     setSelectedId(data._id);
   };
 
   const scan = useMutation({
-    mutationFn: async () => (await apiClient.post('/pricing/turncash/scan')).data.data as Sync,
+    mutationFn: async () =>
+      (
+        await apiClient.post('/pricing/turncash/scan', {
+          source,
+          ...(source !== 'TURNCASH' && scanBrand ? { brandSlug: scanBrand } : {}),
+        })
+      ).data.data as Sync,
     onSuccess: (data) => {
       setTab('all');
       setBrand('');
@@ -248,25 +285,66 @@ export const TurncashPriceCheckPage: React.FC = () => {
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <Scale className="w-6 h-6 text-emerald-600" /> Turncash Price Check
+            <Scale className="w-6 h-6 text-emerald-600" /> {sourceMeta.label} Price Check
           </h1>
           <p className="text-xs text-slate-500 mt-1 max-w-2xl">
-            Each scan reads turncash.in at that moment and compares the top-condition price of every phone variant with ours. Nothing changes on
+            Each scan reads {sourceMeta.domain} at that moment and compares the top-condition price of every phone variant with ours. Nothing changes on
             the website until you choose prices and click Update, and every update can be undone.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => scan.mutate()}
-          disabled={scan.isPending}
-          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-bold shadow-sm hover:bg-emerald-700 disabled:opacity-70 whitespace-nowrap shrink-0"
-        >
-          {scan.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-          {scan.isPending ? 'Reading turncash.in…' : 'Scan Turncash now'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {source !== 'TURNCASH' && (
+            <select
+              value={scanBrand}
+              onChange={(e) => setScanBrand(e.target.value)}
+              aria-label="Brand to scan"
+              className="px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+            >
+              {COMPETITOR_BRANDS.map((b) => (
+                <option key={b.slug || 'all'} value={b.slug}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            onClick={() => scan.mutate()}
+            disabled={scan.isPending}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-bold shadow-sm hover:bg-emerald-700 disabled:opacity-70 whitespace-nowrap"
+          >
+            {scan.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+            {scan.isPending ? `Reading ${sourceMeta.domain}…` : `Scan ${sourceMeta.label} now`}
+          </button>
+        </div>
       </div>
 
-      {/* Live 1-Min Auto-Sync vs Scheduled 11:00 AM & 6:00 PM IST Toggle */}
+      {/* Competitor Source Switcher */}
+      <div className="inline-flex rounded-2xl border border-slate-200 bg-slate-100 p-1">
+        {(['TURNCASH', 'DOFY', 'CASHIFY'] as PriceSource[]).map((s) => (
+          <button
+            key={s}
+            type="button"
+            onClick={() => {
+              setSource(s);
+              setSelectedId(null);
+              setTab('all');
+              setBrand('');
+              setSearch('');
+            }}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+              source === s
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            {SOURCE_META[s].label} ({SOURCE_META[s].domain})
+          </button>
+        ))}
+      </div>
+
+      {/* Live 1-Min Auto-Sync vs Scheduled 11:00 AM & 6:00 PM IST Toggle (Turncash) */}
+      {source === 'TURNCASH' && (
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3">
           <div
@@ -332,6 +410,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
           )}
         </div>
       </div>
+      )}
 
       {scan.isPending && (
         <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-600 flex items-center gap-2" role="status">
@@ -439,8 +518,8 @@ export const TurncashPriceCheckPage: React.FC = () => {
               {(
                 [
                   ['all', `All differences (${sync.summary.different})`],
-                  ['higher', `Turncash pays more (${sync.summary.turncashHigher})`],
-                  ['lower', `Turncash pays less (${sync.summary.turncashLower})`],
+                  ['higher', `${sourceMeta.label} pays more (${sync.summary.turncashHigher})`],
+                  ['lower', `${sourceMeta.label} pays less (${sync.summary.turncashLower})`],
                 ] as Array<[Tab, string]>
               ).map(([id, label]) => (
                 <button
@@ -498,9 +577,9 @@ export const TurncashPriceCheckPage: React.FC = () => {
                     <th className="px-4 py-3">Phone</th>
                     <th className="px-4 py-3">Variant</th>
                     <th className="px-4 py-3 text-right">Our price</th>
-                    <th className="px-4 py-3 text-right">Turncash price</th>
+                    <th className="px-4 py-3 text-right">{sourceMeta.label} price</th>
                     <th className="px-4 py-3 text-right">Difference</th>
-                    <th className="px-4 py-3">{editable ? 'Turncash' : 'Result'}</th>
+                    <th className="px-4 py-3">{editable ? sourceMeta.label : 'Result'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
