@@ -72,6 +72,24 @@ interface Sync extends SyncListItem {
   changes: Change[];
   turncashOnlyModels: Array<{ brandName: string; model: string; url?: string; variants: Array<{ variant: string; price: number }> }>;
   turncashOnlyVariants: Array<{ brandName: string; modelName: string; variant: string; price: number; url?: string }>;
+  autoAddedModels?: Array<{
+    modelId: string;
+    brandName: string;
+    modelName: string;
+    basePrice: number;
+    imageUrl?: string;
+    source?: string;
+    variants: Array<{ variant: string; price: number }>;
+  }>;
+  autoAddedVariants?: Array<{
+    modelId: string;
+    variantId: string;
+    brandName: string;
+    modelName: string;
+    variant: string;
+    price: number;
+    source?: string;
+  }>;
   ourModelsNotOnTurncash: Array<{ brandName: string; modelName: string }>;
   ourVariantsNotOnTurncash: Array<{ brandName: string; modelName: string; variant: string }>;
   nameDifferences: Array<{ ours: string; turncash: string }>;
@@ -155,6 +173,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
   const [bgScanning, setBgScanning] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('all');
+  const [viewSlide, setViewSlide] = useState<'prices' | 'new_items'>('prices');
   const [brand, setBrand] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -173,6 +192,16 @@ export const TurncashPriceCheckPage: React.FC = () => {
   const history = useQuery<{ data: SyncListItem[]; meta: { scanValidMinutes: number } }>({
     queryKey: ['turncash-syncs', source],
     queryFn: async () => (await apiClient.get('/pricing/turncash/syncs', { params: { source } })).data,
+  });
+  const autoSync = useQuery<{ data: AutoSyncState }>({
+    queryKey: ['turncash-auto-sync'],
+    queryFn: async () => (await apiClient.get('/pricing/turncash/auto-sync')).data,
+  });
+  const toggleAutoSync = useMutation({
+    mutationFn: async (enabled: boolean) => (await apiClient.put('/pricing/turncash/auto-sync', { enabled })).data.data as AutoSyncState,
+    onSuccess: (data) => {
+      queryClient.setQueryData(['turncash-auto-sync'], { data });
+    },
   });
   const currentId = selectedId ?? history.data?.data[0]?._id ?? null;
   const validMinutes = history.data?.meta.scanValidMinutes ?? 60;
@@ -358,23 +387,70 @@ export const TurncashPriceCheckPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Manual-Only Mode Notice (Auto-Sync & 11 AM / 6 PM IST schedule OFF) */}
+      {/* Auto-Sync Highest (All 3) Toggle */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-amber-50 text-amber-700">
+          <div
+            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+              autoSync.data?.data.enabled === false ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-600'
+            }`}
+          >
             <Power className="w-4 h-4" />
           </div>
           <div className="text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-bold text-slate-900">Compare All 3 · Highest Price</span>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
-                Auto-Sync OFF · Manual Only
+              <span className="text-sm font-bold text-slate-900">Auto-Sync · Highest (All 3)</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                  autoSync.isLoading
+                    ? 'bg-slate-100 text-slate-500'
+                    : autoSync.data?.data.enabled
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {autoSync.isLoading
+                  ? 'Loading…'
+                  : autoSync.data?.data.enabled
+                    ? 'ON · Auto-Scan & Apply Highest'
+                    : 'OFF · Manual Only'}
               </span>
             </div>
             <p className="text-slate-500 mt-0.5">
-              Automatic syncing (both Turncash 1-minute live sync and 11:00 AM / 6:00 PM IST scheduled updates) is turned OFF. Prices only update when you manually scan, compare, and click Update.
+              {autoSync.data?.data.enabled
+                ? 'Auto-sync is ON: checks Turncash revision every minute and scans Turncash, Dofy & Cashify hourly, automatically applying the highest prices, adding new models/variants, and emailing admins.'
+                : 'Auto-sync is OFF: prices only update when you manually scan, compare, and click Update.'}
             </p>
+            {(autoSync.data?.data.lastCheckedAt || autoSync.data?.data.lastRunAt) && (
+              <p className="text-[11px] text-slate-500 mt-1">
+                {autoSync.data?.data.lastCheckedAt ? (
+                  <>Last checked: <b>{when(autoSync.data.data.lastCheckedAt)}</b></>
+                ) : (
+                  <>Last updated run: <b>{when(autoSync.data.data.lastRunAt!)}</b></>
+                )}
+                {autoSync.data?.data.lastSummary ? ` · ${autoSync.data.data.lastSummary}` : ''}
+              </p>
+            )}
           </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {autoSync.data?.data && (
+            <button
+              type="button"
+              disabled={toggleAutoSync.isPending}
+              onClick={() => toggleAutoSync.mutate(!autoSync.data!.data.enabled)}
+              role="switch"
+              aria-checked={autoSync.data.data.enabled}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap disabled:opacity-60 ${
+                autoSync.data.data.enabled
+                  ? 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  : 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
+              }`}
+            >
+              {toggleAutoSync.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Power className="w-3.5 h-3.5" />}
+              {autoSync.data.data.enabled ? 'Turn Auto-Sync OFF' : 'Turn Auto-Sync ON'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -479,6 +555,139 @@ export const TurncashPriceCheckPage: React.FC = () => {
             <Stat label={`${sourceMeta.label} pays less (ours higher)`} value={sync.summary.turncashLower} tone="rose" icon={<ArrowDownRight className="w-3.5 h-3.5" />} />
           </div>
 
+          {/* Slide Switcher: Price Differences vs New Models & Variants Added */}
+          <div className="inline-flex flex-wrap rounded-2xl border border-slate-200 bg-slate-100 p-1 gap-1">
+            <button
+              type="button"
+              onClick={() => setViewSlide('prices')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+                viewSlide === 'prices' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Price Differences ({sync.changes.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewSlide('new_items')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+                viewSlide === 'new_items' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              New Models &amp; Variants Added ({(sync.autoAddedModels?.length || 0) + (sync.autoAddedVariants?.length || 0)})
+            </button>
+          </div>
+
+          {viewSlide === 'new_items' ? (
+            <div className="space-y-4">
+              {/* Auto-Added Models */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-slate-900">
+                    Auto-Added New Models ({sync.autoAddedModels?.length || 0})
+                  </div>
+                  <span className="text-[11px] text-slate-500">
+                    Added with default animated phone image — you can upload a custom photo anytime in Catalogue.
+                  </span>
+                </div>
+                {!sync.autoAddedModels || sync.autoAddedModels.length === 0 ? (
+                  <div className="px-6 py-10 text-center text-xs text-slate-400">
+                    No new models were added in this scan.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50/80 text-slate-600 font-semibold uppercase tracking-wider border-b border-slate-200">
+                        <tr>
+                          <th className="px-4 py-3">Model</th>
+                          <th className="px-4 py-3">Brand</th>
+                          <th className="px-4 py-3">Variants &amp; Highest Prices</th>
+                          <th className="px-4 py-3 text-right">Base Price</th>
+                          <th className="px-4 py-3">Source</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {sync.autoAddedModels.map((m) => (
+                          <tr key={m.modelId} className="hover:bg-slate-50">
+                            <td className="px-4 py-2.5">
+                              <div className="flex items-center gap-3">
+                                <img
+                                  src={m.imageUrl || '/default-phone.svg'}
+                                  alt={m.modelName}
+                                  className="w-9 h-11 rounded-lg object-contain border border-slate-200 bg-slate-50 shrink-0"
+                                />
+                                <span className="font-semibold text-slate-900">{m.modelName}</span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-600">{m.brandName}</td>
+                            <td className="px-4 py-2.5">
+                              <div className="flex flex-wrap gap-1.5">
+                                {m.variants.map((v) => (
+                                  <span
+                                    key={v.variant}
+                                    className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px]"
+                                  >
+                                    {v.variant}: {inr(v.price)}
+                                  </span>
+                                ))}
+                              </div>
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">{inr(m.basePrice)}</td>
+                            <td className="px-4 py-2.5">
+                              <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-800">
+                                {m.source || 'HIGHEST'}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Auto-Added Variants */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-100 text-xs font-bold text-slate-900">
+                  Auto-Added New Variants ({sync.autoAddedVariants?.length || 0})
+                </div>
+                {!sync.autoAddedVariants || sync.autoAddedVariants.length === 0 ? (
+                  <div className="px-6 py-10 text-center text-xs text-slate-400">
+                    No new variants were added for existing models in this scan.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50/80 text-slate-600 font-semibold uppercase tracking-wider border-b border-slate-200">
+                        <tr>
+                          <th className="px-4 py-3">Model</th>
+                          <th className="px-4 py-3">Brand</th>
+                          <th className="px-4 py-3">New Variant</th>
+                          <th className="px-4 py-3 text-right">Highest Price</th>
+                          <th className="px-4 py-3">Source</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {sync.autoAddedVariants.map((v) => (
+                          <tr key={v.variantId} className="hover:bg-slate-50">
+                            <td className="px-4 py-2.5 font-semibold text-slate-900">{v.modelName}</td>
+                            <td className="px-4 py-2.5 text-slate-600">{v.brandName}</td>
+                            <td className="px-4 py-2.5 font-mono text-slate-700">{v.variant}</td>
+                            <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">{inr(v.price)}</td>
+                            <td className="px-4 py-2.5">
+                              <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-800">
+                                {v.source || 'HIGHEST'}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <>
           {editable && sync.changes.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-xs">
               <span className="font-bold text-slate-600 mr-1">Quick select to apply:</span>
@@ -690,6 +899,8 @@ export const TurncashPriceCheckPage: React.FC = () => {
               </div>
             )}
           </div>
+            </>
+          )}
 
           {/* What wasn't compared */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs">
