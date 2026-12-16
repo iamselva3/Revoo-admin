@@ -173,6 +173,8 @@ export const TurncashPriceCheckPage: React.FC = () => {
   const [bgScanning, setBgScanning] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('all');
+  const [pageTab, setPageTab] = useState<'scanner' | 'phone_history'>('scanner');
+  const [phoneHistorySearch, setPhoneHistorySearch] = useState('');
   const [viewSlide, setViewSlide] = useState<'prices' | 'new_items'>('prices');
   const [brand, setBrand] = useState('');
   const [search, setSearch] = useState('');
@@ -196,6 +198,28 @@ export const TurncashPriceCheckPage: React.FC = () => {
   const autoSync = useQuery<{ data: AutoSyncState }>({
     queryKey: ['turncash-auto-sync'],
     queryFn: async () => (await apiClient.get('/pricing/turncash/auto-sync')).data,
+  });
+  const phoneHistory = useQuery<{
+    data: Array<{
+      date: string;
+      syncId: string;
+      action: 'APPLIED' | 'UNDONE' | 'AUTO_ADDED_MODEL' | 'AUTO_ADDED_VARIANT';
+      brandName: string;
+      modelName: string;
+      variant: string;
+      priceBefore: number | null;
+      priceAfter: number;
+      turncashSitePrice?: number;
+      dofyPrice?: number;
+      cashifyPrice?: number;
+      winningSource: string;
+      updatedBy: string;
+    }>;
+  }>({
+    queryKey: ['phone-price-history', phoneHistorySearch],
+    queryFn: async () =>
+      (await apiClient.get('/pricing/turncash/phone-history', { params: { search: phoneHistorySearch || undefined, limit: 200 } })).data,
+    enabled: pageTab === 'phone_history',
   });
   const toggleAutoSync = useMutation({
     mutationFn: async (enabled: boolean) => (await apiClient.put('/pricing/turncash/auto-sync', { enabled })).data.data as AutoSyncState,
@@ -387,6 +411,118 @@ export const TurncashPriceCheckPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Page Mode Tabs: Scanner vs Phone Price History */}
+      <div className="inline-flex flex-wrap rounded-2xl border border-slate-200 bg-slate-100 p-1 gap-1">
+        <button
+          type="button"
+          onClick={() => setPageTab('scanner')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+            pageTab === 'scanner' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          Highest (All 3) Scanner
+        </button>
+        <button
+          type="button"
+          onClick={() => setPageTab('phone_history')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+            pageTab === 'phone_history' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          Phone Price History
+        </button>
+      </div>
+
+      {pageTab === 'phone_history' ? (
+        <div className="space-y-4">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Phone Price History</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                See when each phone&apos;s price was updated, what Turncash, Dofy, and Cashify showed on that date, and which app gave the highest price.
+              </p>
+            </div>
+            <div className="relative sm:w-72">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={phoneHistorySearch}
+                onChange={(e) => setPhoneHistorySearch(e.target.value)}
+                placeholder="Search phone e.g. Vivo Y11 5G, iPhone 15"
+                aria-label="Search phone price history"
+                className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+              />
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            {phoneHistory.isLoading ? (
+              <div className="px-6 py-12 text-center text-xs text-slate-400">
+                <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2" /> Loading phone price history…
+              </div>
+            ) : !phoneHistory.data?.data?.length ? (
+              <div className="px-6 py-12 text-center text-xs text-slate-400">
+                No price updates found{phoneHistorySearch ? ` for "${phoneHistorySearch}"` : ''}.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50/80 text-slate-600 font-semibold uppercase tracking-wider border-b border-slate-200">
+                    <tr>
+                      <th className="px-4 py-3">Date</th>
+                      <th className="px-4 py-3">Phone &amp; Variant</th>
+                      <th className="px-4 py-3 text-right">Old → New Price</th>
+                      <th className="px-4 py-3 text-right">Turncash</th>
+                      <th className="px-4 py-3 text-right">Dofy</th>
+                      <th className="px-4 py-3 text-right">Cashify</th>
+                      <th className="px-4 py-3">Highest App</th>
+                      <th className="px-4 py-3">Updated By</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {phoneHistory.data.data.map((row, idx) => (
+                      <tr key={`${row.syncId}-${row.modelName}-${row.variant}-${idx}`} className="hover:bg-slate-50">
+                        <td className="px-4 py-2.5 whitespace-nowrap text-slate-600">{when(row.date)}</td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-semibold text-slate-900">{row.modelName}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {row.brandName ? `${row.brandName} · ` : ''}
+                            <span className="font-mono">{row.variant}</span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono whitespace-nowrap">
+                          {row.priceBefore != null ? (
+                            <span>
+                              <span className="text-slate-400">{inr(row.priceBefore)}</span>
+                              <span className="mx-1 text-slate-400">→</span>
+                              <span className="font-bold text-slate-900">{inr(row.priceAfter)}</span>
+                            </span>
+                          ) : (
+                            <span className="font-bold text-emerald-700">New: {inr(row.priceAfter)}</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono text-slate-600">{row.turncashSitePrice ? inr(row.turncashSitePrice) : '—'}</td>
+                        <td className="px-4 py-2.5 text-right font-mono text-slate-600">{row.dofyPrice ? inr(row.dofyPrice) : '—'}</td>
+                        <td className="px-4 py-2.5 text-right font-mono text-slate-600">{row.cashifyPrice ? inr(row.cashifyPrice) : '—'}</td>
+                        <td className="px-4 py-2.5 whitespace-nowrap">
+                          <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-800">
+                            {row.winningSource}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 whitespace-nowrap text-slate-600">
+                          <div>{row.updatedBy}</div>
+                          <div className="text-[10px] text-slate-400">{row.action.replace(/_/g, ' ')}</div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
       {/* Auto-Sync Highest (All 3) Toggle */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3">
@@ -1006,6 +1142,8 @@ export const TurncashPriceCheckPage: React.FC = () => {
           undo.reset();
         }}
       />
+        </>
+      )}
     </div>
   );
 };
