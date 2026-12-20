@@ -58,10 +58,11 @@ type Status = 'SCANNED' | 'APPLYING' | 'APPLIED' | 'UNDOING' | 'UNDONE';
 
 interface SyncListItem {
   _id: string;
+  source?: string;
   status: Status;
   scannedAt: string;
   scannedBy?: Actor;
-  turncash?: { revision: number | null };
+  turncash?: { revision: number | null; catalogue?: string };
   summary: Summary;
   applied?: { at: string; by?: Actor; count: number };
   undone?: { at: string; by?: Actor; restored: number };
@@ -107,6 +108,7 @@ interface AutoSyncState {
   enabled: boolean;
   mode: 'MANUAL_ONLY' | 'LIVE_1M' | 'SCHEDULED_11_18_IST';
   schedule: string[];
+  extraAmount?: number;
   lastSlotKey: string;
   lastProbeKey: string;
   lastRunAt: string | null;
@@ -312,13 +314,34 @@ export const TurncashPriceCheckPage: React.FC = () => {
       (await apiClient.post('/pricing/turncash/apply-extra', { extraAmount })).data as {
         success: boolean;
         message: string;
-        data: { updatedModels: number; extraAmount: number };
+        data: { updatedModels: number; extraAmount: number; sync?: Sync };
       },
-    onSuccess: () => {
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['turncash-syncs', source] });
+      queryClient.invalidateQueries({ queryKey: ['turncash-auto-sync'] });
+      queryClient.invalidateQueries({ queryKey: ['phone-price-history'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-models-list'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-models'] });
+      if (res.data?.sync) {
+        showSync(res.data.sync);
+      }
+    },
+  });
+  const undoById = useMutation({
+    mutationFn: async (syncId: string) => (await apiClient.post(`/pricing/turncash/syncs/${syncId}/undo`)).data.data as Sync,
+    onSuccess: (data) => {
+      showSync(data);
+      queryClient.invalidateQueries({ queryKey: ['turncash-syncs', source] });
+      queryClient.invalidateQueries({ queryKey: ['turncash-auto-sync'] });
+      queryClient.invalidateQueries({ queryKey: ['phone-price-history'] });
       queryClient.invalidateQueries({ queryKey: ['admin-models-list'] });
       queryClient.invalidateQueries({ queryKey: ['admin-models'] });
     },
   });
+  const activeExtraSync = useMemo(
+    () => (history.data?.data || []).find((h) => h.source === 'EXTRA_ALL' && h.status === 'APPLIED'),
+    [history.data]
+  );
   const undo = useMutation({
     mutationFn: async () => (await apiClient.post(`/pricing/turncash/syncs/${sync!._id}/undo`)).data.data as Sync,
     onSuccess: (data) => {
@@ -609,7 +632,14 @@ export const TurncashPriceCheckPage: React.FC = () => {
       {/* Always-visible: Update All Mobiles Price (+₹ Extra on top of current/highest prices) */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="text-xs">
-          <div className="text-sm font-bold text-slate-900">Update All Mobiles Price (+₹ Extra)</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-bold text-slate-900">Update All Mobiles Price (+₹ Extra)</span>
+            {(autoSync.data?.data.extraAmount || 0) !== 0 && (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
+                Active markup: {(autoSync.data?.data.extraAmount || 0) > 0 ? `+₹${autoSync.data?.data.extraAmount}` : `-₹${Math.abs(autoSync.data?.data.extraAmount || 0)}`} (kept on future auto-syncs)
+              </span>
+            )}
+          </div>
           <p className="text-slate-500 mt-0.5">
             Add (or subtract) a flat amount across every active phone in your catalogue, even when all variants already match the highest competitor price.
           </p>
@@ -618,6 +648,23 @@ export const TurncashPriceCheckPage: React.FC = () => {
           )}
           {applyExtraAll.isError && (
             <p className="text-rose-600 font-semibold mt-1">{errorText(applyExtraAll.error, 'Could not update all mobile prices.')}</p>
+          )}
+          {activeExtraSync && (
+            <div className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-900">
+              <span>
+                <b>Active bulk update:</b> {activeExtraSync.turncash?.catalogue || 'Extra applied'} ·{' '}
+                {when(activeExtraSync.applied?.at || activeExtraSync.scannedAt)}
+                {activeExtraSync.applied?.by?.name ? ` by ${activeExtraSync.applied.by.name}` : ''}
+              </span>
+              <button
+                type="button"
+                disabled={undoById.isPending}
+                onClick={() => undoById.mutate(activeExtraSync._id)}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2 py-0.5 font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+              >
+                <Undo2 className="w-3 h-3" /> {undoById.isPending ? 'Undoing…' : 'Undo this'}
+              </button>
+            </div>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
