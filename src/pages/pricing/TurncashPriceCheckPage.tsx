@@ -180,6 +180,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [extraAmountInput, setExtraAmountInput] = useState('0');
   const [confirm, setConfirm] = useState<'apply' | 'undo' | null>(null);
   const [showMore, setShowMore] = useState(false);
   const [now, setNow] = useState(Date.now());
@@ -294,8 +295,11 @@ export const TurncashPriceCheckPage: React.FC = () => {
       showSync(data);
     },
   });
+  const extraAmount = Math.max(-100000, Math.min(100000, Math.round(Number(extraAmountInput) || 0)));
+
   const apply = useMutation({
-    mutationFn: async () => (await apiClient.post(`/pricing/turncash/syncs/${sync!._id}/apply`, { variantIds: [...picked] })).data.data as Sync,
+    mutationFn: async () =>
+      (await apiClient.post(`/pricing/turncash/syncs/${sync!._id}/apply`, { variantIds: [...picked], extraAmount })).data.data as Sync,
     onSuccess: (data) => {
       setConfirm(null);
       showSync(data);
@@ -332,7 +336,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
   const pageRows = rows.slice((Math.min(page, pageCount) - 1) * PAGE_SIZE, Math.min(page, pageCount) * PAGE_SIZE);
 
   const pickedChanges = (sync?.changes || []).filter((c) => picked.has(c.variantId));
-  const goingUp = pickedChanges.filter((c) => c.turncashPrice > c.ourPrice).length;
+  const goingUp = pickedChanges.filter((c) => Math.max(0, c.turncashPrice + (editable ? extraAmount : 0)) > c.ourPrice).length;
   const allShownPicked = rows.length > 0 && rows.every((c) => picked.has(c.variantId));
 
   const toggle = (id: string) =>
@@ -855,6 +859,20 @@ export const TurncashPriceCheckPage: React.FC = () => {
               >
                 Clear
               </button>
+              <div className="sm:ml-auto flex items-center gap-2 pt-1 sm:pt-0">
+                <label htmlFor="extra-amount-input" className="font-bold text-slate-700 whitespace-nowrap">
+                  Extra on all (+₹):
+                </label>
+                <input
+                  id="extra-amount-input"
+                  type="number"
+                  step={50}
+                  value={extraAmountInput}
+                  onChange={(e) => setExtraAmountInput(e.target.value)}
+                  className="w-24 px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50/50 font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                  placeholder="0"
+                />
+              </div>
             </div>
           )}
 
@@ -946,7 +964,8 @@ export const TurncashPriceCheckPage: React.FC = () => {
                     </tr>
                   ) : (
                     pageRows.map((c) => {
-                      const diff = c.turncashPrice - c.ourPrice;
+                      const effectiveTarget = editable ? Math.max(0, c.turncashPrice + extraAmount) : c.turncashPrice;
+                      const diff = effectiveTarget - c.ourPrice;
                       const isPicked = picked.has(c.variantId);
                       return (
                         <tr
@@ -980,7 +999,12 @@ export const TurncashPriceCheckPage: React.FC = () => {
                               <td className="px-4 py-2.5 text-right font-mono text-slate-600">{c.dofyPrice ? inr(c.dofyPrice) : '—'}</td>
                               <td className="px-4 py-2.5 text-right font-mono text-slate-600">{c.cashifyPrice ? inr(c.cashifyPrice) : '—'}</td>
                               <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
-                                {inr(c.turncashPrice)}
+                                {inr(effectiveTarget)}
+                                {editable && extraAmount !== 0 && (
+                                  <span className="ml-1 text-[10px] font-bold text-emerald-700">
+                                    ({extraAmount > 0 ? `+₹${extraAmount}` : `-₹${Math.abs(extraAmount)}`})
+                                  </span>
+                                )}
                                 {(c.highestSource || c.lowestSource) && (
                                   <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-800">
                                     {c.highestSource || c.lowestSource}
@@ -989,7 +1013,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
                               </td>
                             </>
                           ) : (
-                            <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">{inr(c.turncashPrice)}</td>
+                            <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">{inr(effectiveTarget)}</td>
                           )}
                           <td className={`px-4 py-2.5 text-right font-mono font-bold whitespace-nowrap ${diff > 0 ? 'text-sky-700' : 'text-rose-700'}`}>
                             {diff > 0 ? '+' : '−'}
@@ -1097,6 +1121,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
             <p className="text-xs text-slate-600">
               <b className="text-slate-900">{picked.size}</b> of {sync.changes.length} chosen
               {picked.size > 0 ? ` · ${goingUp} go up, ${picked.size - goingUp} go down` : ''}
+              {extraAmount !== 0 ? ` · ${extraAmount > 0 ? `+₹${extraAmount}` : `-₹${Math.abs(extraAmount)}`} extra on each` : ''}
             </p>
             <button
               type="button"
@@ -1104,7 +1129,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
               disabled={picked.size === 0 || stale}
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 disabled:opacity-50"
             >
-              <CheckCircle2 className="w-4 h-4" /> Update {picked.size} price{picked.size === 1 ? '' : 's'} to {sourceMeta.label}’s
+              <CheckCircle2 className="w-4 h-4" /> Update {picked.size} price{picked.size === 1 ? '' : 's'} to {sourceMeta.label}’s{extraAmount !== 0 ? ` (${extraAmount > 0 ? `+₹${extraAmount}` : `-₹${Math.abs(extraAmount)}`})` : ''}
             </button>
           </div>
         </div>
@@ -1112,10 +1137,12 @@ export const TurncashPriceCheckPage: React.FC = () => {
 
       <ConfirmDialog
         open={confirm === 'apply'}
-        title={`Update ${picked.size} price${picked.size === 1 ? '' : 's'} to Turncash’s?`}
+        title={`Update ${picked.size} price${picked.size === 1 ? '' : 's'} to ${sourceMeta.label}’s${extraAmount !== 0 ? ` (${extraAmount > 0 ? `+₹${extraAmount}` : `-₹${Math.abs(extraAmount)}`})` : ''}?`}
         message={
           <>
-            {goingUp} will go up and {picked.size - goingUp} will go down. The website and app use the new prices straight away; quotes customers already
+            {goingUp} will go up and {picked.size - goingUp} will go down.
+            {extraAmount !== 0 ? ` Every updated phone will also include ${extraAmount > 0 ? `+₹${extraAmount}` : `-₹${Math.abs(extraAmount)}`} extra.` : ''}{' '}
+            The website and app use the new prices straight away; quotes customers already
             booked keep their price. A price edited since this scan is left as it is. You can undo this update.
           </>
         }
