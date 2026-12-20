@@ -307,6 +307,18 @@ export const TurncashPriceCheckPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['admin-models'] });
     },
   });
+  const applyExtraAll = useMutation({
+    mutationFn: async () =>
+      (await apiClient.post('/pricing/turncash/apply-extra', { extraAmount })).data as {
+        success: boolean;
+        message: string;
+        data: { updatedModels: number; extraAmount: number };
+      },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-models-list'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-models'] });
+    },
+  });
   const undo = useMutation({
     mutationFn: async () => (await apiClient.post(`/pricing/turncash/syncs/${sync!._id}/undo`)).data.data as Sync,
     onSuccess: (data) => {
@@ -591,6 +603,47 @@ export const TurncashPriceCheckPage: React.FC = () => {
               {autoSync.data.data.enabled ? 'Turn Auto-Sync OFF' : 'Turn Auto-Sync ON'}
             </button>
           )}
+        </div>
+      </div>
+
+      {/* Always-visible: Update All Mobiles Price (+₹ Extra on top of current/highest prices) */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="text-xs">
+          <div className="text-sm font-bold text-slate-900">Update All Mobiles Price (+₹ Extra)</div>
+          <p className="text-slate-500 mt-0.5">
+            Add (or subtract) a flat amount across every active phone in your catalogue, even when all variants already match the highest competitor price.
+          </p>
+          {applyExtraAll.isSuccess && (
+            <p className="text-emerald-700 font-semibold mt-1">{applyExtraAll.data.message}</p>
+          )}
+          {applyExtraAll.isError && (
+            <p className="text-rose-600 font-semibold mt-1">{errorText(applyExtraAll.error, 'Could not update all mobile prices.')}</p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <label htmlFor="global-extra-amount" className="text-xs font-bold text-slate-700 whitespace-nowrap">
+            Extra (+₹):
+          </label>
+          <input
+            id="global-extra-amount"
+            type="number"
+            step={50}
+            value={extraAmountInput}
+            onChange={(e) => setExtraAmountInput(e.target.value)}
+            className="w-24 px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+            placeholder="200"
+          />
+          <button
+            type="button"
+            disabled={applyExtraAll.isPending || extraAmount === 0}
+            onClick={() => applyExtraAll.mutate()}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50 whitespace-nowrap"
+          >
+            {applyExtraAll.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+            {extraAmount === 0
+              ? 'Update All Mobiles Price'
+              : `Update All Mobiles (${extraAmount > 0 ? `+₹${extraAmount}` : `-₹${Math.abs(extraAmount)}`})`}
+          </button>
         </div>
       </div>
 
