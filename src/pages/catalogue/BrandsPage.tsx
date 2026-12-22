@@ -61,6 +61,7 @@ export const BrandsPage: React.FC = () => {
   const { data: categories, isLoading: categoriesLoading } = useQuery<Category[]>({
     queryKey: ['admin-categories'],
     queryFn: async () => (await apiClient.get('/catalogue/admin/categories')).data.data,
+    enabled: activeTab === 'categories',
   });
 
   // Brand Mutations
@@ -80,6 +81,7 @@ export const BrandsPage: React.FC = () => {
       (await apiClient.put(`/catalogue/admin/brands/${id}`, { isActive })).data,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-brands'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-models'] });
     },
   });
 

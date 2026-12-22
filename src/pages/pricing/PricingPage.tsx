@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, ChevronLeft, ChevronRight, Scale, Search, Smartphone, Tag } from 'lucide-react';
 import { apiClient } from '../../api/client';
+import { modelsQueryOptions } from '../../api/catalogue';
 import { SmartphoneModel } from '../../types';
 import { resolveImageUrl } from '../../utils/assetUrl';
 import { DEVICE_AGE_BANDS } from '../../utils/deviceAge';
@@ -33,10 +34,7 @@ export const PricingPage: React.FC = () => {
   const [editing, setEditing] = useState<SmartphoneModel | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  const { data: models, isLoading } = useQuery<SmartphoneModel[]>({
-    queryKey: ['admin-models-list'],
-    queryFn: async () => (await apiClient.get('/catalogue/admin/models')).data.data,
-  });
+  const { data: models, isLoading } = useQuery(modelsQueryOptions());
 
   const brandOptions: SelectOption[] = useMemo(() => {
     const seen = new Map<string, string>();

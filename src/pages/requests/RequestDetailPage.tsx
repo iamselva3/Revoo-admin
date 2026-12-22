@@ -84,7 +84,7 @@ export const RequestDetailPage: React.FC = () => {
     sentTo: string | null;
   } | null>(null);
 
-  const { data: request, isLoading } = useQuery<BuybackRequest>({
+  const { data: request, isLoading, isError, refetch } = useQuery<BuybackRequest>({
     queryKey: ['admin-request-detail', id],
     queryFn: async () => {
       const res = await apiClient.get(`/requests/admin/${id}`);
@@ -139,6 +139,13 @@ export const RequestDetailPage: React.FC = () => {
     },
     onSuccess: (resData: any) => {
       queryClient.invalidateQueries({ queryKey: ['admin-request-detail', id] });
+      queryClient.invalidateQueries({ queryKey: ['admin-requests'] });
+      queryClient.invalidateQueries({ queryKey: ['employee-collections'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-customer-detail'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-customer-logins'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-guest-bookings'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-audits'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       if (resData?.invoiceNumber) {
         setCollectionInvoiceNotice({
@@ -164,7 +171,7 @@ export const RequestDetailPage: React.FC = () => {
       });
       return res.data?.data || [];
     },
-    enabled: !!(requestPincode || requestDistrict),
+    enabled: activeModal === 'ASSIGN_COLLECTION' && !!(requestPincode || requestDistrict),
   });
 
   const { data: allEmployees = [] } = useQuery({
@@ -175,6 +182,10 @@ export const RequestDetailPage: React.FC = () => {
     },
     enabled: activeModal === 'ASSIGN_COLLECTION',
   });
+
+  if (isError) {
+    return <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-sm text-rose-700">Unable to load this request. <button type="button" onClick={() => refetch()} className="ml-2 underline font-semibold">Try again</button></div>;
+  }
 
   if (isLoading || !request) {
     return <div className="p-12 text-center text-slate-500">Loading request dossier...</div>;

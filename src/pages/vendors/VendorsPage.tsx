@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiClient } from '../../api/client';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 
 type VendorStatus = 'NEW' | 'CONTACTED' | 'APPROVED' | 'REJECTED';
 
@@ -39,6 +40,7 @@ const STATUS_BADGE: Record<VendorStatus, string> = {
 export const VendorsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search.trim());
   const [statusFilter, setStatusFilter] = useState<'ALL' | VendorStatus>('ALL');
   const [showAdd, setShowAdd] = useState(false);
 
@@ -53,12 +55,12 @@ export const VendorsPage: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
 
   const query = useQuery({
-    queryKey: ['admin-vendors', search, statusFilter],
-    queryFn: async () => {
+    queryKey: ['admin-vendors', debouncedSearch, statusFilter],
+    queryFn: async ({ signal }) => {
       const params: Record<string, string> = {};
-      if (search.trim()) params.search = search.trim();
+      if (debouncedSearch) params.search = debouncedSearch;
       if (statusFilter !== 'ALL') params.status = statusFilter;
-      return (await apiClient.get('/vendors/admin', { params })).data;
+      return (await apiClient.get('/vendors/admin', { params, signal })).data;
     },
   });
 

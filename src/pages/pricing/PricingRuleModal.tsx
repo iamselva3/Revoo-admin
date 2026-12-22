@@ -316,14 +316,16 @@ interface Props {
 export const PricingRuleModal: React.FC<Props> = ({ model, brandName, onClose, onSaved }) => {
   const queryClient = useQueryClient();
   const modelId = model._id;
+  const [showHistory, setShowHistory] = useState(false);
 
   const { data: rule, isLoading } = useQuery<any>({
     queryKey: ['pricing-rule', modelId],
     queryFn: async () => (await apiClient.get(`/pricing/model/${modelId}`)).data.data,
   });
-  const { data: history } = useQuery<any[]>({
+  const { data: history, isLoading: historyLoading, isError: historyError, refetch: refetchHistory } = useQuery<any[]>({
     queryKey: ['pricing-history', modelId],
     queryFn: async () => (await apiClient.get(`/pricing/history/${modelId}`)).data.data,
+    enabled: showHistory,
   });
 
   // Each variant's price from the catalogue (model base price + variant modifier), cheapest first
@@ -347,7 +349,6 @@ export const PricingRuleModal: React.FC<Props> = ({ model, brandName, onClose, o
   const [accessories, setAccessories] = useState<Values>({ hasOriginalCharger: 500, hasOriginalBox: 500 });
   const [age, setAge] = useState<Values>(() => ageFormValues(model.deviceAgeDeductions ?? STANDARD_AGE_PERCENTAGES));
   const [reason, setReason] = useState('');
-  const [showHistory, setShowHistory] = useState(false);
 
   // Fill the form from the saved rule — once per saved version, so a background refresh
   // (e.g. coming back to this browser tab) never wipes what the admin is typing
@@ -399,7 +400,6 @@ export const PricingRuleModal: React.FC<Props> = ({ model, brandName, onClose, o
       queryClient.invalidateQueries({ queryKey: ['pricing-history', modelId] });
       // Phone-age % are shown in the model list and the model editor too
       queryClient.invalidateQueries({ queryKey: ['admin-models'] });
-      queryClient.invalidateQueries({ queryKey: ['admin-models-list'] });
       onSaved(`Pricing for ${model.name} saved (version ${data?.data?.version ?? ''}).`);
     },
   });
@@ -663,7 +663,6 @@ export const PricingRuleModal: React.FC<Props> = ({ model, brandName, onClose, o
                 </Card>
 
                 {/* History */}
-                {history && history.length > 0 && (
                   <section className="rounded-2xl border border-slate-200 bg-white">
                     <button
                       type="button"
@@ -672,13 +671,16 @@ export const PricingRuleModal: React.FC<Props> = ({ model, brandName, onClose, o
                       className="flex w-full items-center justify-between gap-2 px-5 py-3.5 text-left"
                     >
                       <span className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                        <History className="h-4 w-4 text-slate-500" /> Change history ({history.length})
+                        <History className="h-4 w-4 text-slate-500" /> Change history {history ? `(${history.length})` : ''}
                       </span>
                       <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${showHistory ? 'rotate-180' : ''}`} />
                     </button>
                     {showHistory && (
                       <div className="divide-y divide-slate-100 dark:divide-neutral-800 border-t border-slate-100 px-5 text-xs">
-                        {history.map((h, i) => (
+                        {historyLoading && <p className="py-4 text-slate-500" role="status">Loading change history...</p>}
+                        {historyError && <button type="button" onClick={() => refetchHistory()} className="py-4 text-rose-600">Unable to load history. Try again</button>}
+                        {history?.length === 0 && <p className="py-4 text-slate-500">No pricing changes yet.</p>}
+                        {history?.map((h, i) => (
                           <div key={i} className="flex items-center justify-between gap-4 py-3">
                             <div className="min-w-0">
                               <span className="font-semibold text-slate-800">
@@ -703,7 +705,6 @@ export const PricingRuleModal: React.FC<Props> = ({ model, brandName, onClose, o
                       </div>
                     )}
                   </section>
-                )}
               </>
             )}
           </div>

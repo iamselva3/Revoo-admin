@@ -1,5 +1,44 @@
 # REVOO Admin Portal
 
+## UI and request performance
+
+The operations console has a responsive, collapsible sidebar, shared light/dark
+surfaces, a refined overview, and a responsive sign-in screen. Existing API
+endpoints, mutation payloads, pricing calculations, and backend code are preserved.
+
+Request behavior is managed in `src/api/queryClient.ts`:
+
+- Operational lists remain fresh for 30 seconds; brands/categories for 5 minutes;
+  catalogue models for 60 seconds. Explicit refresh is available in the header.
+- Dashboard metrics retain their 15-second refresh while visible. Background tabs
+  do not poll. Other screens fetch their own data when mounted.
+- Catalogue and pricing share the model query/cache. Mutations invalidate related
+  lists so local edits appear immediately when returning to a screen.
+- Server searches wait 350 ms after typing, with cancellation for superseded
+  requests. Staff recommendations, pricing history, and guest bookings load when
+  their relevant modal, section, or tab opens.
+- Route bundles load on demand; server-side inbox pagination remains 20 per page.
+
+### Verification
+
+Run `npm run build` for TypeScript and production compilation. Browser regression
+tests intercept API requests with local fixtures and never write to the live API:
+
+```powershell
+npx playwright install chromium
+npm test
+
+# Or use an existing Microsoft Edge installation on Windows:
+$env:PLAYWRIGHT_CHANNEL = 'msedge'
+npm test
+```
+
+Tests cover authentication payloads, search request counts, pagination, shared
+caching, on-demand reads, status updates and cache invalidation, mobile layouts,
+navigation, dropdown keyboard controls, and route rendering. Screenshots are
+written under the ignored `test-results` directory. Live response time and database
+query execution are not benchmarked by these fixture-based tests.
+
 Enterprise back-office operations and fleet management console for the **REVOO Smartphone Buyback & Resale Platform**.
 
 ---

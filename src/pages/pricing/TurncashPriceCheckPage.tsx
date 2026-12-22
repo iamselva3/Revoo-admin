@@ -17,6 +17,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { apiClient } from '../../api/client';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 
 interface Actor {
@@ -177,6 +178,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
   const [tab, setTab] = useState<Tab>('all');
   const [pageTab, setPageTab] = useState<'scanner' | 'phone_history'>('scanner');
   const [phoneHistorySearch, setPhoneHistorySearch] = useState('');
+  const debouncedHistorySearch = useDebouncedValue(phoneHistorySearch.trim());
   const [viewSlide, setViewSlide] = useState<'prices' | 'new_items'>('prices');
   const [brand, setBrand] = useState('');
   const [search, setSearch] = useState('');
@@ -219,9 +221,9 @@ export const TurncashPriceCheckPage: React.FC = () => {
       updatedBy: string;
     }>;
   }>({
-    queryKey: ['phone-price-history', phoneHistorySearch],
-    queryFn: async () =>
-      (await apiClient.get('/pricing/turncash/phone-history', { params: { search: phoneHistorySearch || undefined, limit: 200 } })).data,
+    queryKey: ['phone-price-history', debouncedHistorySearch],
+    queryFn: async ({ signal }) =>
+      (await apiClient.get('/pricing/turncash/phone-history', { params: { search: debouncedHistorySearch || undefined, limit: 200 }, signal })).data,
     enabled: pageTab === 'phone_history',
   });
   const toggleAutoSync = useMutation({
@@ -236,7 +238,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
   const detail = useQuery<{ data: Sync }>({
     queryKey: ['turncash-sync', currentId],
     queryFn: async () => (await apiClient.get(`/pricing/turncash/syncs/${currentId}`)).data,
-    enabled: Boolean(currentId),
+    enabled: pageTab === 'scanner' && Boolean(currentId),
   });
   const sync = detail.data?.data;
 
@@ -305,7 +307,6 @@ export const TurncashPriceCheckPage: React.FC = () => {
     onSuccess: (data) => {
       setConfirm(null);
       showSync(data);
-      queryClient.invalidateQueries({ queryKey: ['admin-models-list'] });
       queryClient.invalidateQueries({ queryKey: ['admin-models'] });
     },
   });
@@ -320,7 +321,6 @@ export const TurncashPriceCheckPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['turncash-syncs', source] });
       queryClient.invalidateQueries({ queryKey: ['turncash-auto-sync'] });
       queryClient.invalidateQueries({ queryKey: ['phone-price-history'] });
-      queryClient.invalidateQueries({ queryKey: ['admin-models-list'] });
       queryClient.invalidateQueries({ queryKey: ['admin-models'] });
       if (res.data?.sync) {
         showSync(res.data.sync);
@@ -334,7 +334,6 @@ export const TurncashPriceCheckPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['turncash-syncs', source] });
       queryClient.invalidateQueries({ queryKey: ['turncash-auto-sync'] });
       queryClient.invalidateQueries({ queryKey: ['phone-price-history'] });
-      queryClient.invalidateQueries({ queryKey: ['admin-models-list'] });
       queryClient.invalidateQueries({ queryKey: ['admin-models'] });
     },
   });
@@ -347,7 +346,6 @@ export const TurncashPriceCheckPage: React.FC = () => {
     onSuccess: (data) => {
       setConfirm(null);
       showSync(data);
-      queryClient.invalidateQueries({ queryKey: ['admin-models-list'] });
       queryClient.invalidateQueries({ queryKey: ['admin-models'] });
     },
   });

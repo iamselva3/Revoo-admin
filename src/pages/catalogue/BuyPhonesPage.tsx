@@ -25,6 +25,8 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { apiClient } from '../../api/client';
+import axios from 'axios';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { resolveImageUrl } from '../../utils/assetUrl';
 import { uploadImageFile } from '../../utils/uploadImage';
 import { RefurbishedProduct } from '../../types';
@@ -33,6 +35,7 @@ export const BuyPhonesPage: React.FC = () => {
   const queryClient = useQueryClient();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const debouncedSearch = useDebouncedValue(searchQuery.trim());
   const [selectedBrand, setSelectedBrand] = useState('ALL');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedStock, setSelectedStock] = useState('ALL');
@@ -86,21 +89,23 @@ export const BuyPhonesPage: React.FC = () => {
 
   // Fetch all certified phones
   const { data: products = [], isLoading } = useQuery<RefurbishedProduct[]>({
-    queryKey: ['admin-refurbished', selectedBrand, selectedCategory, selectedStock, searchQuery],
-    queryFn: async () => {
+    queryKey: ['admin-refurbished', selectedBrand, selectedCategory, selectedStock, debouncedSearch],
+    queryFn: async ({ signal }) => {
       try {
         const res = await apiClient.get('/catalogue/admin/refurbished', {
           params: {
             brand: selectedBrand !== 'ALL' ? selectedBrand : undefined,
             category: selectedCategory !== 'ALL' ? selectedCategory : undefined,
             inStock: selectedStock !== 'ALL' ? selectedStock : undefined,
-            search: searchQuery.trim() || undefined,
+            search: debouncedSearch || undefined,
           },
+          signal,
         });
         return res.data.data;
       } catch (e) {
+        if (axios.isCancel(e)) throw e;
         // Fallback to public refurbished endpoint
-        const res = await apiClient.get('/catalogue/refurbished');
+        const res = await apiClient.get('/catalogue/refurbished', { signal });
         return res.data.data;
       }
     },

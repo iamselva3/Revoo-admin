@@ -6,6 +6,8 @@ node_modules/
 # Production build outputs
 dist/
 dist-ssr/
+test-results/
+playwright-report/
 *.local
 
 # Environment variables & secrets

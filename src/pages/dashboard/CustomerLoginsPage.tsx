@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -308,30 +309,33 @@ export const CustomerLoginsPage: React.FC = () => {
   const [page, setPage] = useState(1);
 
   const [guestSearch, setGuestSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search.trim());
+  const debouncedGuestSearch = useDebouncedValue(guestSearch.trim());
   const [guestPage, setGuestPage] = useState(1);
 
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [selectedGuestBooking, setSelectedGuestBooking] = useState<BookingSummaryItem | null>(null);
 
   const query = useQuery<CustomerLoginsResponse>({
-    queryKey: ['admin-customer-logins', search, method, activeOnly, page],
-    queryFn: async () => {
+    queryKey: ['admin-customer-logins', debouncedSearch, method, activeOnly, page],
+    queryFn: async ({ signal }) => {
       const params: Record<string, string | number | boolean> = { page, limit: 50 };
-      if (search.trim()) params.search = search.trim();
+      if (debouncedSearch) params.search = debouncedSearch;
       if (method !== 'ALL') params.method = method;
       if (activeOnly) params.activeOnly = true;
-      return (await apiClient.get('/dashboard/customers', { params })).data;
+      return (await apiClient.get('/dashboard/customers', { params, signal })).data;
     },
+    enabled: activeTab === 'LOGGED_IN' && search.trim() === debouncedSearch,
   });
 
   const guestQuery = useQuery<GuestBookingsResponse>({
-    queryKey: ['admin-guest-bookings', guestSearch, guestPage],
-    queryFn: async () => {
+    queryKey: ['admin-guest-bookings', debouncedGuestSearch, guestPage],
+    queryFn: async ({ signal }) => {
       const params: Record<string, string | number> = { page: guestPage, limit: 50 };
-      if (guestSearch.trim()) params.search = guestSearch.trim();
-      return (await apiClient.get('/dashboard/guest-bookings', { params })).data;
+      if (debouncedGuestSearch) params.search = debouncedGuestSearch;
+      return (await apiClient.get('/dashboard/guest-bookings', { params, signal })).data;
     },
-    enabled: activeTab === 'WITHOUT_LOGIN',
+    enabled: activeTab === 'WITHOUT_LOGIN' && guestSearch.trim() === debouncedGuestSearch,
   });
 
   const detailQuery = useQuery<CustomerDetailResponse>({
@@ -552,7 +556,7 @@ export const CustomerLoginsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {query.isLoading ? (
+                {query.isPending ? (
                   [...Array(6)].map((_, i) => (
                     <tr key={i} className="animate-pulse">
                       <td colSpan={7} className="px-5 py-4 bg-slate-50/40" />
@@ -713,7 +717,7 @@ export const CustomerLoginsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {guestQuery.isLoading ? (
+                {guestQuery.isPending ? (
                   [...Array(6)].map((_, i) => (
                     <tr key={i} className="animate-pulse">
                       <td colSpan={7} className="px-5 py-4 bg-slate-50/40" />

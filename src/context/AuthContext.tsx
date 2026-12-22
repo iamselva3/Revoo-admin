@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { AdminUser, AdminRole } from '../types';
 import { apiClient } from '../api/client';
+import { useQueryClient } from '@tanstack/react-query';
 
 interface AuthContextType {
   admin: AdminUser | null;
@@ -14,10 +15,12 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const queryClient = useQueryClient();
   const [admin, setAdmin] = useState<AdminUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    let mounted = true;
     const checkAuth = async () => {
       const token = localStorage.getItem('revoo_admin_token');
       if (!token) {
@@ -25,21 +28,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
       try {
-        const res = await apiClient.get('/auth/admin/profile');
-        setAdmin(res.data.data);
+        const profile = await queryClient.fetchQuery<AdminUser>({
+          queryKey: ['admin-profile'],
+          queryFn: async () => (await apiClient.get('/auth/admin/profile')).data.data,
+          staleTime: 60_000,
+          retry: false,
+        });
+        if (mounted) setAdmin(profile);
       } catch (err) {
+        if (!mounted) return;
         localStorage.removeItem('revoo_admin_token');
         localStorage.removeItem('revoo_admin_refresh_token');
         setAdmin(null);
       } finally {
-        setIsLoading(false);
+        if (mounted) setIsLoading(false);
       }
     };
 
     checkAuth();
-  }, []);
+    return () => { mounted = false; };
+  }, [queryClient]);
 
   const login = (token: string, refreshToken: string, adminUser: AdminUser) => {
+    queryClient.clear();
     localStorage.setItem('revoo_admin_token', token);
     localStorage.setItem('revoo_admin_refresh_token', refreshToken);
     setAdmin(adminUser);
@@ -54,6 +65,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err) {
       // Continue cleanup regardless
     } finally {
+      queryClient.clear();
       localStorage.removeItem('revoo_admin_token');
       localStorage.removeItem('revoo_admin_refresh_token');
       setAdmin(null);

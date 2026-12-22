@@ -21,6 +21,7 @@ import {
   Check,
 } from 'lucide-react';
 import { apiClient } from '../../api/client';
+import { modelsQueryOptions } from '../../api/catalogue';
 import { resolveImageUrl } from '../../utils/assetUrl';
 import { uploadImageFile } from '../../utils/uploadImage';
 import { SmartphoneModel, Brand } from '../../types';
@@ -165,15 +166,7 @@ export const ModelsPage: React.FC = () => {
     queryFn: async () => (await apiClient.get('/catalogue/admin/brands')).data.data,
   });
 
-  const { data: models, isLoading } = useQuery<SmartphoneModel[]>({
-    queryKey: ['admin-models', selectedBrand],
-    queryFn: async () => {
-      const params: any = {};
-      if (selectedBrand) params.brandId = selectedBrand;
-      const res = await apiClient.get('/catalogue/admin/models', { params });
-      return res.data.data;
-    },
-  });
+  const { data: models, isLoading } = useQuery(modelsQueryOptions(selectedBrand));
 
   const createModelMutation = useMutation({
     mutationFn: async (payload: any) => {
@@ -192,7 +185,6 @@ export const ModelsPage: React.FC = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-models'] });
-      queryClient.invalidateQueries({ queryKey: ['admin-models-list'] });
       queryClient.invalidateQueries({ queryKey: ['pricing-rule'] });
       setEditingModel(null);
       resetForm();

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -59,6 +60,7 @@ export const EmployeesPage: React.FC = () => {
   const queryClient = useQueryClient();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const debouncedSearch = useDebouncedValue(searchQuery.trim());
   const [selectedDistrict, setSelectedDistrict] = useState('ALL');
   const [selectedStatus, setSelectedStatus] = useState('ALL');
 
@@ -92,14 +94,15 @@ export const EmployeesPage: React.FC = () => {
 
   // Fetch employees
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ['employees', searchQuery, selectedDistrict, selectedStatus],
-    queryFn: async () => {
+    queryKey: ['employees', debouncedSearch, selectedDistrict, selectedStatus],
+    queryFn: async ({ signal }) => {
       const res = await apiClient.get('/employees', {
         params: {
-          q: searchQuery.trim() || undefined,
+          q: debouncedSearch || undefined,
           district: selectedDistrict !== 'ALL' ? selectedDistrict : undefined,
           status: selectedStatus !== 'ALL' ? selectedStatus : undefined,
         },
+        signal,
       });
       return res.data;
     },
@@ -121,6 +124,8 @@ export const EmployeesPage: React.FC = () => {
     },
     onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['employees'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-active-employees'] });
+      queryClient.invalidateQueries({ queryKey: ['staff-recommendations'] });
       setShowAddModal(false);
       resetForm();
       const emp = res?.data;
@@ -143,6 +148,8 @@ export const EmployeesPage: React.FC = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['employees'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-active-employees'] });
+      queryClient.invalidateQueries({ queryKey: ['staff-recommendations'] });
       setEditingEmployee(null);
       resetForm();
     },
@@ -155,6 +162,8 @@ export const EmployeesPage: React.FC = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['employees'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-active-employees'] });
+      queryClient.invalidateQueries({ queryKey: ['staff-recommendations'] });
       setPendingRemove(null);
     },
   });

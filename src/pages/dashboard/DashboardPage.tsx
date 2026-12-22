@@ -14,13 +14,16 @@ import {
   AlertCircle,
   ArrowUpRight,
   ChevronRight,
-  ShieldAlert,
+  CalendarDays,
+  Activity,
 } from 'lucide-react';
 import { apiClient } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import { DashboardMetrics, BuybackRequest } from '../../types';
 
 export const DashboardPage: React.FC = () => {
-  const { data, isLoading, error } = useQuery<{
+  const { admin } = useAuth();
+  const { data, isLoading, error, dataUpdatedAt, refetch } = useQuery<{
     metrics: DashboardMetrics;
     recentRequests: BuybackRequest[];
   }>({
@@ -29,7 +32,8 @@ export const DashboardPage: React.FC = () => {
       const res = await apiClient.get('/dashboard/stats');
       return res.data.data;
     },
-    refetchInterval: 15000, // Live poll every 15s
+    refetchInterval: 15000, // Preserve live operations updates while this page is visible.
+    refetchIntervalInBackground: false,
   });
 
   if (isLoading) {
@@ -45,11 +49,11 @@ export const DashboardPage: React.FC = () => {
     );
   }
 
-  if (error || !data) {
+  if (!data) {
     return (
       <div className="p-6 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm flex items-center gap-3">
         <AlertCircle className="w-5 h-5 flex-shrink-0" />
-        <span>Failed to load operational analytics. Please ensure backend is running.</span>
+        <span>Operational analytics could not be loaded.</span><button type="button" onClick={() => refetch()} className="ml-auto font-semibold underline">Try again</button>
       </div>
     );
   }
@@ -144,54 +148,59 @@ export const DashboardPage: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-8">
-      {/* Page Title */}
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Operations Dashboard</h1>
-        <p className="text-sm text-slate-500 mt-1">
-          Live buyback funnel metrics, physical inspection pipeline, and payout statuses.
-        </p>
+    <div className="space-y-6">
+      <div className="dashboard-intro">
+        <div>
+          <p className="eyebrow mb-2">Your operations, at a glance</p>
+          <h1 className="text-slate-900">Operations overview</h1>
+          <p className="mt-2 text-xs leading-relaxed text-slate-500">Welcome back{admin?.fullName ? `, ${admin.fullName.split(' ')[0]}` : ''}. Here is where things stand today.</p>
+        </div>
+        <span className="dashboard-date"><CalendarDays className="h-3.5 w-3.5" />{new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
       </div>
 
-      {/* Operational Stats Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        {statCards.map((card, idx) => {
+      {error && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">The latest refresh failed. Showing the last available data. <button type="button" onClick={() => refetch()} className="ml-2 underline">Retry</button></div>}
+
+      <div className="overview-banner">
+        <div className="relative z-10">
+          <div className="mb-3 flex items-center gap-2 text-[9px] font-medium uppercase tracking-[.16em] text-[#e8c58d]"><Activity className="h-3.5 w-3.5" /> Operations pulse</div>
+          <p className="banner-title">{metrics.newRequests > 0 ? `${metrics.newRequests.toLocaleString('en-IN')} new ${metrics.newRequests === 1 ? 'request is' : 'requests are'} ready for your team.` : 'A clear view of every step in your buyback journey.'}</p>
+          <p className="banner-copy">Follow each device from the first quote to the final payout. Review submissions, coordinate collections, and keep your team moving.</p>
+        </div>
+        <Link to="/requests" className="banner-action">Open request inbox <ArrowUpRight className="h-3.5 w-3.5" /></Link>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4 xl:gap-4">
+        {[statCards[0], statCards[1], statCards[8], statCards[9]].map((card) => {
           const Icon = card.icon;
-          const href = card.link || (card.filter ? `/requests?status=${card.filter}` : '/requests');
-          return (
-            <Link
-              key={idx}
-              to={href}
-              className="bg-white p-5 rounded-xl border border-slate-200 hover:border-slate-300 shadow-sm transition hover:shadow group"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  {card.title}
-                </span>
-                <div className={`p-2 rounded-lg ${card.color}`}>
-                  <Icon className="w-4 h-4" />
-                </div>
-              </div>
-              <div className="mt-4 flex items-baseline justify-between">
-                <span className="text-2xl font-extrabold text-slate-900">{card.value}</span>
-                <span className="text-xs font-medium text-slate-400 group-hover:text-revoo-700 flex items-center">
-                  View <ArrowUpRight className="w-3.5 h-3.5 ml-0.5" />
-                </span>
-              </div>
-            </Link>
-          );
+          return <Link key={card.title} to={card.filter ? `/requests?status=${card.filter}` : '/requests'} className="metric-card group">
+            <div className="flex items-center justify-between gap-2"><span className="metric-label">{card.title}</span><span className="metric-icon"><Icon className="h-4 w-4" strokeWidth={1.6} /></span></div>
+            <span className="metric-value">{Number(card.value || 0).toLocaleString('en-IN')}</span>
+            <span className="metric-foot"><span>{card.filter === 'PAYMENT_COMPLETED' ? 'Buyback completed' : card.filter === 'PAYMENT_PROCESSING' ? 'Awaiting payout' : card.filter ? 'Ready for review' : 'Across all stages'}</span><ArrowUpRight className="h-3.5 w-3.5 group-hover:text-amber-600" /></span>
+          </Link>;
         })}
       </div>
 
+      <section className="pipeline-panel" aria-labelledby="pipeline-title">
+        <div className="panel-heading"><div><h2 id="pipeline-title">Buyback pipeline</h2><p>Every stage. Every device. One place.</p></div><span className="inline-flex items-center gap-1.5 text-[9px] text-slate-500"><span className={`h-1.5 w-1.5 rounded-full ${error ? 'bg-amber-500' : 'bg-emerald-500'}`} />{error ? 'Refresh paused' : 'Updates every 15s'}</span></div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
+          {[statCards[2], statCards[3], statCards[4], statCards[5], statCards[6], statCards[7], statCards[10], statCards[11]].map((card) => {
+            const Icon = card.icon;
+            return <Link key={card.title} to={card.link || `/requests?status=${card.filter}`} className="pipeline-item">
+              <Icon className="h-4 w-4 shrink-0 text-slate-400" strokeWidth={1.5} /><span className="text-[11px] text-slate-500">{card.title}</span><span className="pipeline-value">{Number(card.value || 0).toLocaleString('en-IN')}</span>
+            </Link>;
+          })}
+        </div>
+      </section>
+
       {/* Recent Activity Section */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-          <h2 className="text-base font-bold text-slate-900">Recent Buyback Requests</h2>
+      <section className="pipeline-panel" aria-labelledby="recent-requests-title">
+        <div className="panel-heading">
+          <div><h2 id="recent-requests-title">Recent buyback requests</h2><p>Latest activity across your operations</p></div>
           <Link
             to="/requests"
             className="text-xs font-semibold text-revoo-700 hover:text-revoo-800 flex items-center gap-1"
           >
-            View All Requests <ChevronRight className="w-3.5 h-3.5" />
+            View all <ChevronRight className="w-3.5 h-3.5" />
           </Link>
         </div>
 
@@ -259,7 +268,8 @@ export const DashboardPage: React.FC = () => {
             </tbody>
           </table>
         </div>
-      </div>
+        <div className="border-t border-slate-200 px-5 py-3 text-[10px] text-slate-400">Last updated {new Date(dataUpdatedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</div>
+      </section>
     </div>
   );
 };

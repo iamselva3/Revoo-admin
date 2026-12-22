@@ -1,25 +1,30 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams, Link } from 'react-router-dom';
-import { Search, Filter, ChevronRight, Inbox, Eye } from 'lucide-react';
+import { Search, ChevronLeft, ChevronRight, Inbox, Eye, AlertCircle } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { BuybackRequest, RequestStatus } from '../../types';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 
 export const RequestsListPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [searchQuery, setSearchQuery] = useState(searchParams.get('search') || '');
+  const debouncedSearch = useDebouncedValue(searchQuery.trim());
+  const [page, setPage] = useState(1);
   const activeStatus = searchParams.get('status') || '';
+  useEffect(() => { setSearchQuery(searchParams.get('search') || ''); }, [searchParams.get('search')]);
 
-  const { data, isLoading } = useQuery<{
+  const { data, isPending, isError, refetch } = useQuery<{
     data: BuybackRequest[];
     meta: { total: number; page: number; totalPages: number };
   }>({
-    queryKey: ['admin-requests', activeStatus, searchQuery],
-    queryFn: async () => {
-      const params: any = {};
+    queryKey: ['admin-requests', activeStatus, debouncedSearch, page],
+    enabled: searchQuery.trim() === debouncedSearch,
+    queryFn: async ({ signal }) => {
+      const params: any = { page, limit: 20 };
       if (activeStatus) params.status = activeStatus;
-      if (searchQuery) params.search = searchQuery;
-      const res = await apiClient.get('/requests/admin', { params });
+      if (debouncedSearch) params.search = debouncedSearch;
+      const res = await apiClient.get('/requests/admin', { params, signal });
       return res.data;
     },
   });
@@ -39,6 +44,7 @@ export const RequestsListPage: React.FC = () => {
   ];
 
   const handleStatusChange = (status: string) => {
+    setPage(1);
     if (status) {
       searchParams.set('status', status);
     } else {
@@ -105,7 +111,8 @@ export const RequestsListPage: React.FC = () => {
           <input
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
+            aria-label="Search buyback requests"
             placeholder="Search request #, customer, phone..."
             className="w-full pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-revoo-700"
           />
@@ -146,7 +153,13 @@ export const RequestsListPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {isLoading ? (
+              {isError ? (
+                <tr><td colSpan={8} className="px-6 py-12 text-center">
+                  <AlertCircle className="mx-auto mb-2 h-6 w-6 text-rose-500" />
+                  <p className="text-slate-600">Requests could not be loaded.</p>
+                  <button onClick={() => refetch()} className="mt-3 font-semibold text-revoo-700">Try again</button>
+                </td></tr>
+              ) : isPending ? (
                 [...Array(6)].map((_, i) => (
                   <tr key={i} className="animate-pulse">
                     <td colSpan={8} className="px-6 py-4 bg-slate-50/50"></td>
@@ -233,6 +246,15 @@ export const RequestsListPage: React.FC = () => {
             </tbody>
           </table>
         </div>
+        {data?.meta && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-4 text-xs text-slate-500">
+            <span>{data.meta.total.toLocaleString('en-IN')} requests · Page {page} of {Math.max(1, data.meta.totalPages)}</span>
+            <div className="flex items-center gap-2">
+              <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 font-medium disabled:opacity-40"><ChevronLeft className="h-3.5 w-3.5" /> Previous</button>
+              <button type="button" disabled={page >= data.meta.totalPages} onClick={() => setPage((p) => p + 1)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 font-medium disabled:opacity-40">Next <ChevronRight className="h-3.5 w-3.5" /></button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

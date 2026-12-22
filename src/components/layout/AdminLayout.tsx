@@ -1,187 +1,146 @@
-import React from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+﻿import React, { Suspense, useEffect, useRef, useState } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import {
-  LayoutDashboard,
-  Smartphone,
-  Tag,
-  Inbox,
-  HelpCircle,
-  ShieldAlert,
-  LogOut,
-  UserCheck,
-  Layers,
-  Image,
-  Receipt,
-  Flame,
-  ShoppingBag,
-  Users,
-  ClipboardCheck,
-  Scale,
-  Store,
+  LayoutDashboard, Smartphone, Tag, Inbox, HelpCircle, ShieldAlert,
+  LogOut, UserCheck, Layers, Image, Receipt, Flame, ShoppingBag,
+  Users, ClipboardCheck, Scale, Store, Menu, X, PanelLeftClose,
+  PanelLeftOpen, ChevronRight, RefreshCw, ArrowUpRight,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ThemeToggle } from '../common/ThemeToggle';
 
+const navigation = [
+  { label: 'Workspace', items: [
+    { to: '/', label: 'Overview', icon: LayoutDashboard },
+    { to: '/requests', label: 'Buyback requests', icon: Inbox },
+    { to: '/doorstep-checks', label: 'Doorstep checks', icon: ClipboardCheck },
+    { to: '/customers', label: 'Customer logins', icon: UserCheck },
+  ] },
+  { label: 'Commerce', items: [
+    { to: '/catalogue', label: 'Selling models', icon: Smartphone },
+    { to: '/catalogue/brands', label: 'Brands & categories', icon: Layers },
+    { to: '/buy-inventory', label: 'Certified store', icon: ShoppingBag },
+    { to: '/pricing', label: 'Pricing engine', icon: Tag },
+    { to: '/turncash-prices', label: 'Turncash price check', icon: Scale },
+    { to: '/invoices', label: 'Invoices & orders', icon: Receipt },
+  ] },
+  { label: 'Management', items: [
+    { to: '/employees', label: 'Employees', icon: Users },
+    { to: '/vendors', label: 'Vendors & franchises', icon: Store },
+    { to: '/banners', label: 'Banners & offers', icon: Image },
+    { to: '/popups', label: 'App launch popup', icon: Flame },
+    { to: '/enquiries', label: 'Customer support', icon: HelpCircle },
+    { to: '/audits', label: 'Audit trail', icon: ShieldAlert },
+  ] },
+];
+
 export const AdminLayout: React.FC = () => {
   const { admin, logout } = useAuth();
-  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const queryClient = useQueryClient();
+  const fetching = useIsFetching({ predicate: (query) => query.queryKey[0] !== 'admin-profile' });
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem('genie_admin_sidebar_collapsed') === 'true'; } catch { return false; }
+  });
+  const mainRef = useRef<HTMLElement>(null);
+  const menuRef = useRef<HTMLButtonElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const current = navigation.flatMap((section) => section.items)
+    .filter((item) => item.to === '/' ? pathname === '/' : pathname === item.to || pathname.startsWith(`${item.to}/`))
+    .sort((a, b) => b.to.length - a.to.length)[0];
 
-  const navItems = [
-    { to: '/', label: 'Overview', icon: LayoutDashboard },
-    { to: '/customers', label: 'Customer Logins', icon: UserCheck },
-    { to: '/requests', label: 'Buyback Requests', icon: Inbox },
-    { to: '/doorstep-checks', label: 'Doorstep Checks', icon: ClipboardCheck },
-    { to: '/employees', label: 'Employee Management', icon: Users },
-    { to: '/vendors', label: 'Vendor / Franchise', icon: Store },
-    { to: '/catalogue', label: 'Selling Models (Buyback)', icon: Smartphone },
-    { to: '/buy-inventory', label: 'Buy Phones (Certified Store)', icon: ShoppingBag },
-    { to: '/pricing', label: 'Pricing Engine', icon: Tag },
-    { to: '/turncash-prices', label: 'Turncash Price Check', icon: Scale },
-    { to: '/banners', label: 'Banners & Offers', icon: Image },
-    { to: '/popups', label: 'App Launch Popup', icon: Flame },
-    { to: '/invoices', label: 'Invoices & Orders', icon: Receipt },
-    { to: '/enquiries', label: 'Customer Support', icon: HelpCircle },
-    { to: '/audits', label: 'Audit Trail', icon: ShieldAlert },
-  ];
+  useEffect(() => {
+    setMobileOpen(false);
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [pathname]);
 
-  /*
-   * The sidebar is intentionally dark in BOTH themes. index.css force-overrides several
-   * slate utilities under `html.dark` with !important (bg-white, bg-slate-50/100/200/900/950,
-   * border-slate-100/200/300/800, text-slate-400…900, hover:bg-slate-800). The sidebar
-   * therefore only uses classes outside that list (brand `bg-genie-dark`, white/black alpha
-   * tints, text-slate-200/300, amber accents, and an arbitrary slate-400 hex for icons) so it
-   * renders identically in light and dark mode.
-   */
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    sidebarRef.current?.querySelector<HTMLElement>('a, button')?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setMobileOpen(false); menuRef.current?.focus(); }
+      if (event.key === 'Tab') {
+        const focusable = Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>('a, button') || []).filter((node) => node.getClientRects().length > 0);
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    const media = window.matchMedia('(min-width: 1024px)');
+    const onResize = () => { if (media.matches) setMobileOpen(false); };
+    media.addEventListener('change', onResize);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      media.removeEventListener('change', onResize);
+      previousFocus?.focus();
+    };
+  }, [mobileOpen]);
+
+  const toggleSidebar = () => {
+    setCollapsed((value) => {
+      try { localStorage.setItem('genie_admin_sidebar_collapsed', String(!value)); } catch { /* Optional preference. */ }
+      return !value;
+    });
+  };
+
   return (
-    <div className="flex h-screen bg-slate-50 text-slate-900 overflow-hidden font-sans">
-      {/* Sidebar: 64px rail that widens on hover and pushes the page to the right (never covers it) */}
-      <div className="group/sidebar relative shrink-0 w-16 hover:w-64 transition-[width] duration-300 ease-in-out z-30">
-        <aside className="absolute inset-0 bg-genie-dark text-white flex flex-col border-r border-white/10 select-none overflow-x-hidden">
-          {/* Brand Header */}
-          <div className="h-16 flex items-center px-3.5 group-hover/sidebar:px-5 border-b border-white/10 select-none transition-all duration-300">
-            <div className="w-9 h-9 shrink-0 flex items-center justify-center">
-              <img
-                src="/genie_emblem.png"
-                alt="Genie"
-                draggable={false}
-                onContextMenu={(e) => e.preventDefault()}
-                className="h-8 w-auto object-contain select-none pointer-events-none drop-shadow-[0_2px_8px_rgba(236,72,153,0.3)]"
-              />
-            </div>
-            <div className="leading-tight whitespace-nowrap opacity-0 max-w-0 group-hover/sidebar:opacity-100 group-hover/sidebar:max-w-[180px] transition-all duration-300 overflow-hidden ml-0 group-hover/sidebar:ml-3">
-              <span className="font-extrabold text-lg tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-amber-400 via-purple-400 to-pink-500">
-                Genie
-              </span>
-              <span className="text-[10px] block font-medium uppercase tracking-widest text-pink-400">
-                Operations Hub
-              </span>
-            </div>
-          </div>
-
-          {/* Navigation items */}
-          <nav className="flex-1 px-2.5 group-hover/sidebar:px-3 py-3 space-y-1 overflow-y-auto overflow-x-hidden no-scrollbar transition-all duration-300" aria-label="Main navigation">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.to === '/'}
-                  title={item.label}
-                  className={({ isActive }) =>
-                    `group relative flex items-center h-10 w-full rounded-xl text-[13px] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50 ${
-                      isActive
-                        ? 'bg-amber-400/[0.14] text-amber-300 font-semibold shadow-sm'
-                        : 'text-slate-400 font-medium hover:bg-white/5 hover:text-white'
-                    }`
-                  }
-                >
-                  {({ isActive }) => (
-                    <>
-                      {/* Active route accent indicator */}
-                      <span
-                        aria-hidden="true"
-                        className={`absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-amber-400 transition-opacity ${
-                          isActive ? 'opacity-100' : 'opacity-0'
-                        }`}
-                      />
-                      {/* Centered icon box */}
-                      <div className="w-11 h-10 shrink-0 flex items-center justify-center">
-                        <Icon
-                          className={`w-4 h-4 shrink-0 transition-colors ${
-                            isActive ? 'text-amber-300' : 'text-[#94a3b8] group-hover:text-slate-200'
-                          }`}
-                          strokeWidth={isActive ? 2.25 : 2}
-                        />
-                      </div>
-                      {/* Expandable text label */}
-                      <span className="truncate whitespace-nowrap overflow-hidden transition-all duration-300 opacity-0 max-w-0 group-hover/sidebar:opacity-100 group-hover/sidebar:max-w-[170px] ml-0 group-hover/sidebar:ml-1 text-[13px]">
-                        {item.label}
-                      </span>
-                    </>
-                  )}
+    <div className={`admin-shell ${collapsed ? 'sidebar-collapsed' : ''}`}>
+      <a href="#admin-main" className="skip-link">Skip to content</a>
+      {mobileOpen && <button type="button" className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
+      <aside id="admin-navigation" ref={sidebarRef} className={`admin-sidebar ${mobileOpen ? 'is-open' : ''}`} aria-label="Workspace navigation" role={mobileOpen ? 'dialog' : undefined} aria-modal={mobileOpen || undefined}>
+        <div className="sidebar-brand">
+          <NavLink to="/" className="flex min-w-0 items-center gap-3" aria-label="Genie overview">
+            <div className="brand-mark"><img src="/genie_emblem.png" alt="" className="h-7 w-7 object-contain" /></div>
+            <div className="sidebar-label"><span className="block text-xl font-semibold tracking-tight text-white">Genie<span className="text-amber-400">.</span></span><span className="block text-[10px] tracking-[0.17em] text-[#858d9c] uppercase">Operations console</span></div>
+          </NavLink>
+          <button type="button" className="sidebar-mobile-close lg:hidden" aria-label="Close navigation" onClick={() => setMobileOpen(false)}><X className="h-5 w-5" /></button>
+        </div>
+        <nav className="sidebar-navigation" aria-label="Main navigation">
+          {navigation.map((section) => (
+            <div key={section.label} className="sidebar-section">
+              <p className="sidebar-section-label">{section.label}</p>
+              {section.items.map(({ to, label, icon: Icon }) => (
+                <NavLink key={to} to={to} end={to === '/' || to === '/catalogue'} title={collapsed ? label : undefined} className={({ isActive }) => `sidebar-link ${isActive ? 'is-active' : ''}`}>
+                  <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.7} /><span className="sidebar-label truncate">{label}</span><span className="sidebar-active-dot" aria-hidden="true" />
                 </NavLink>
-              );
-            })}
-          </nav>
-
-          {/* User Card & Logout */}
-          <div className="p-2.5 group-hover/sidebar:p-3 border-t border-white/10 bg-black/25 transition-all duration-300">
-            <div className="flex items-center gap-0 group-hover/sidebar:gap-3 py-1.5 mb-1 rounded-xl transition-all">
-              <div className="w-11 h-9 shrink-0 flex items-center justify-center">
-                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-purple-600 to-pink-500 flex items-center justify-center text-white font-bold text-xs shadow-md border border-white/20">
-                  {admin?.fullName?.charAt(0) || 'A'}
-                </div>
-              </div>
-              <div className="overflow-hidden whitespace-nowrap opacity-0 max-w-0 group-hover/sidebar:opacity-100 group-hover/sidebar:max-w-[160px] transition-all duration-300">
-                <p className="text-xs font-semibold text-white truncate">{admin?.fullName || 'Super Admin'}</p>
-                <span className="inline-block mt-0.5 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide rounded bg-white/10 text-pink-300 border border-pink-500/20">
-                  {admin?.role || 'SUPER_ADMIN'}
-                </span>
-              </div>
+              ))}
             </div>
-            <button
-              type="button"
-              onClick={() => logout()}
-              title="Sign Out"
-              className="w-full flex items-center justify-center group-hover/sidebar:justify-start h-9 rounded-xl text-xs font-medium text-[#94a3b8] hover:text-red-300 hover:bg-red-500/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/40"
-            >
-              <div className="w-11 h-9 shrink-0 flex items-center justify-center">
-                <LogOut className="w-4 h-4 shrink-0" />
-              </div>
-              <span className="overflow-hidden whitespace-nowrap opacity-0 max-w-0 group-hover/sidebar:opacity-100 group-hover/sidebar:max-w-[100px] transition-all duration-300">
-                Sign Out
-              </span>
-            </button>
+          ))}
+        </nav>
+        <div className="sidebar-footer">
+          <div className="sidebar-profile">
+            <div className="profile-avatar">{admin?.fullName?.charAt(0).toUpperCase() || 'A'}</div>
+            <div className="sidebar-label min-w-0 flex-1"><p className="truncate text-xs font-semibold text-[#eef0f4]">{admin?.fullName || 'Admin'}</p><p className="mt-1 truncate text-[10px] capitalize text-[#939aa8]">{(admin?.role || 'ADMIN').toLowerCase().replace(/_/g, ' ')}</p></div>
+            <button type="button" onClick={() => logout()} className="sidebar-signout" title="Sign out" aria-label="Sign out"><LogOut className="h-4 w-4" /></button>
           </div>
-        </aside>
-      </div>
-
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-        {/* Top Header */}
-        <header className="h-16 bg-white dark:bg-black border-b border-slate-200 dark:border-neutral-900 flex items-center justify-between px-8 flex-shrink-0 shadow-sm dark:shadow-none transition-colors duration-200">
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-medium px-2.5 py-1 bg-green-50 dark:bg-emerald-950/40 text-green-700 dark:text-emerald-300 border border-green-200 dark:border-emerald-800/50 rounded-full inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
-              API Online
-            </span>
+          <button type="button" onClick={toggleSidebar} className="sidebar-collapse" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!collapsed}>
+            {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}<span className="sidebar-label">Collapse sidebar</span>
+          </button>
+        </div>
+      </aside>
+      <div className="admin-workspace">
+        <header className="admin-topbar">
+          <div className="flex min-w-0 items-center gap-3">
+            <button ref={menuRef} type="button" onClick={() => setMobileOpen(true)} className="toolbar-icon lg:hidden" aria-label="Open navigation" aria-expanded={mobileOpen} aria-controls="admin-navigation"><Menu className="h-5 w-5" /></button>
+            <span className="hidden text-xs text-slate-400 sm:inline">Workspace</span><ChevronRight className="hidden h-3 w-3 text-slate-300 sm:block" /><span className="truncate text-xs font-semibold text-slate-800">{current?.label || 'Overview'}</span>
           </div>
-          <div className="flex items-center gap-4">
-            <span className="text-xs text-slate-500 dark:text-neutral-400 font-medium hidden sm:inline-block">
-              System Date: <strong className="text-slate-700 dark:text-neutral-200">{new Date().toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}</strong>
-            </span>
-            <span aria-hidden="true" className="hidden sm:block h-5 w-px bg-slate-200 dark:bg-neutral-800" />
-            <ThemeToggle showLabel />
+          <div className="flex shrink-0 items-center gap-2 sm:gap-4">
+            <span className="hidden text-xs text-slate-500 xl:inline">{new Date().toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</span>
+            <button type="button" className="toolbar-icon" disabled={fetching > 0} title="Refresh this page's data" aria-label="Refresh this page's data" onClick={() => queryClient.refetchQueries({ type: 'active', predicate: (query) => query.queryKey[0] !== 'admin-profile' && !query.isDisabled() })}><RefreshCw className={`h-4 w-4 ${fetching > 0 ? 'animate-spin' : ''}`} /></button>
+            <ThemeToggle /><div className="hidden h-6 w-px bg-slate-200 sm:block" /><div className="header-avatar" title={admin?.fullName}>{admin?.fullName?.charAt(0).toUpperCase() || 'A'}</div>
           </div>
         </header>
-
-        {/* Dynamic Route Content */}
-        <main className="flex-1 overflow-y-auto p-8 bg-slate-50 dark:bg-black transition-colors duration-200">
-          <Outlet />
+        <main id="admin-main" ref={mainRef} tabIndex={-1} className="admin-main">
+          <div className="admin-content"><Suspense fallback={<div role="status" aria-label="Loading page" className="space-y-5 animate-pulse"><div className="h-8 w-56 rounded-lg bg-slate-200" /><div className="h-64 rounded-2xl bg-slate-100" /></div>}><Outlet /></Suspense></div>
+          <footer className="workspace-footer"><span>Genie operations</span><span>Built for a better buyback experience <ArrowUpRight className="ml-1 inline h-3 w-3" /></span></footer>
         </main>
       </div>
     </div>
   );
 };
-

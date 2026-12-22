@@ -1,26 +1,26 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AdminLayout } from './components/layout/AdminLayout';
-import { LoginPage } from './pages/auth/LoginPage';
-import { DashboardPage } from './pages/dashboard/DashboardPage';
-import { RequestsListPage } from './pages/requests/RequestsListPage';
-import { RequestDetailPage } from './pages/requests/RequestDetailPage';
-import { ModelsPage } from './pages/catalogue/ModelsPage';
-import { BrandsPage } from './pages/catalogue/BrandsPage';
-import { BuyPhonesPage } from './pages/catalogue/BuyPhonesPage';
-import { EmployeesPage } from './pages/employees/EmployeesPage';
-import { PricingPage } from './pages/pricing/PricingPage';
-import { TurncashPriceCheckPage } from './pages/pricing/TurncashPriceCheckPage';
-import { BannersPage } from './pages/marketing/BannersPage';
-import { PopupsPage } from './pages/marketing/PopupsPage';
-import { InvoicesPage } from './pages/invoices/InvoicesPage';
-import { EnquiriesPage } from './pages/enquiries/EnquiriesPage';
-import { AuditLogsPage } from './pages/dashboard/AuditLogsPage';
-import { CustomerLoginsPage } from './pages/dashboard/CustomerLoginsPage';
-import { DoorstepChecksPage } from './pages/doorstep/DoorstepChecksPage';
-import { VendorsPage } from './pages/vendors/VendorsPage';
 import { useAuth } from './context/AuthContext';
 
+const LoginPage = lazy(() => import('./pages/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
+const DashboardPage = lazy(() => import('./pages/dashboard/DashboardPage').then((module) => ({ default: module.DashboardPage })));
+const RequestsListPage = lazy(() => import('./pages/requests/RequestsListPage').then((module) => ({ default: module.RequestsListPage })));
+const RequestDetailPage = lazy(() => import('./pages/requests/RequestDetailPage').then((module) => ({ default: module.RequestDetailPage })));
+const ModelsPage = lazy(() => import('./pages/catalogue/ModelsPage').then((module) => ({ default: module.ModelsPage })));
+const BrandsPage = lazy(() => import('./pages/catalogue/BrandsPage').then((module) => ({ default: module.BrandsPage })));
+const BuyPhonesPage = lazy(() => import('./pages/catalogue/BuyPhonesPage').then((module) => ({ default: module.BuyPhonesPage })));
+const EmployeesPage = lazy(() => import('./pages/employees/EmployeesPage').then((module) => ({ default: module.EmployeesPage })));
+const PricingPage = lazy(() => import('./pages/pricing/PricingPage').then((module) => ({ default: module.PricingPage })));
+const TurncashPriceCheckPage = lazy(() => import('./pages/pricing/TurncashPriceCheckPage').then((module) => ({ default: module.TurncashPriceCheckPage })));
+const BannersPage = lazy(() => import('./pages/marketing/BannersPage').then((module) => ({ default: module.BannersPage })));
+const PopupsPage = lazy(() => import('./pages/marketing/PopupsPage').then((module) => ({ default: module.PopupsPage })));
+const InvoicesPage = lazy(() => import('./pages/invoices/InvoicesPage').then((module) => ({ default: module.InvoicesPage })));
+const EnquiriesPage = lazy(() => import('./pages/enquiries/EnquiriesPage').then((module) => ({ default: module.EnquiriesPage })));
+const AuditLogsPage = lazy(() => import('./pages/dashboard/AuditLogsPage').then((module) => ({ default: module.AuditLogsPage })));
+const CustomerLoginsPage = lazy(() => import('./pages/dashboard/CustomerLoginsPage').then((module) => ({ default: module.CustomerLoginsPage })));
+const DoorstepChecksPage = lazy(() => import('./pages/doorstep/DoorstepChecksPage').then((module) => ({ default: module.DoorstepChecksPage })));
+const VendorsPage = lazy(() => import('./pages/vendors/VendorsPage').then((module) => ({ default: module.VendorsPage })));
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, isLoading } = useAuth();
 
@@ -41,6 +41,7 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
 export const App: React.FC = () => {
   return (
+    <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-slate-50" role="status" aria-label="Loading application"><div className="h-8 w-8 animate-spin rounded-full border-2 border-amber-500 border-t-transparent" /></div>}>
     <Routes>
       <Route path="/login" element={<LoginPage />} />
 
@@ -74,6 +75,7 @@ export const App: React.FC = () => {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </Suspense>
   );
 };
 
