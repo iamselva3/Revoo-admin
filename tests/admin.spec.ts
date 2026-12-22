@@ -11,6 +11,18 @@ const booking = {
   pickupAddress: { street: '1 Test Street', city: 'Chennai', state: 'Tamil Nadu', pincode: '600001' }, statusHistory: [],
 };
 const metrics = { totalRequests: 120, newRequests: 12, collectionPending: 8, devicesCollected: 10, inspectionsPending: 6, awaitingCustomerDecision: 4, acceptedOffers: 30, rejectedOffers: 3, paymentsPending: 7, completedTransactions: 35, returnsPending: 2, openEnquiries: 3 };
+const analytics = {
+  timezone: 'Asia/Kolkata', currency: 'INR', generatedAt: '2026-12-22T09:00:00Z',
+  monthly: [32000, 46000, 0, 21000, 72000, 48000].map((sales, index) => ({
+    key: `2026-${String(index + 7).padStart(2, '0')}-01`, label: ['Jul 26', 'Aug 26', 'Sep 26', 'Oct 26', 'Nov 26', 'Dec 26'][index],
+    startDate: `2026-${String(index + 7).padStart(2, '0')}-01T00:00:00+05:30`, endDate: '2026-12-22T09:00:00Z', isCurrent: index === 5,
+    storeSales: sales, buybackPayouts: [18000, 24000, 0, 16000, 52000, 33000][index], buybackRequests: [6, 9, 0, 5, 12, 8][index], storeOrders: [2, 3, 0, 2, 5, 4][index],
+  })),
+  weekly: [0, 12000, 6000, 8000, 0, 14000, 10000, 16000].map((sales, index) => ({
+    key: `week-${index}`, label: ['2 Nov', '9 Nov', '16 Nov', '23 Nov', '30 Nov', '7 Dec', '14 Dec', '21 Dec'][index], startDate: '2026-11-02T00:00:00+05:30', endDate: '2026-12-22T09:00:00Z', isCurrent: index === 7,
+    storeSales: sales, buybackPayouts: [0, 4000, 3000, 5000, 0, 7000, 6000, 9000][index], buybackRequests: [0, 3, 1, 2, 0, 4, 2, 5][index], storeOrders: [0, 1, 1, 2, 0, 3, 2, 3][index],
+  })),
+};
 
 async function mockApi(context: BrowserContext, authenticated = true) {
   const calls: Array<{ path: string; method: string; search: string; body: any }> = [];
@@ -27,6 +39,7 @@ async function mockApi(context: BrowserContext, authenticated = true) {
     if (path === '/auth/admin/profile') body = { data: admin };
     else if (path === '/auth/admin/login') body = { data: { admin, tokens: { accessToken: 'test-session', refreshToken: 'test-refresh' } } };
     else if (path === '/dashboard/stats') body = { data: { metrics, recentRequests: [{ ...booking, status }] } };
+    else if (path === '/dashboard/analytics') body = { data: analytics };
     else if (path === '/requests/admin') body = { data: [{ ...booking, status, requestNumber: meta.page === 2 ? 'REV-2026-002' : booking.requestNumber }], meta };
     else if (path === '/requests/admin/request-1') body = { data: { ...booking, status } };
     else if (path === '/requests/admin/request-1/collection-status') { status = route.request().postDataJSON().status; body = { data: { ...booking, status } }; }
@@ -73,7 +86,8 @@ test('overview loads only its own resources and navigation never shifts on hover
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
   expect(api.count('/auth/admin/profile')).toBe(1);
-  expect([...new Set(api.calls.map((call) => call.path))].sort()).toEqual(['/auth/admin/profile', '/dashboard/stats']);
+  await expect.poll(() => api.count('/dashboard/analytics')).toBe(1);
+  expect([...new Set(api.calls.map((call) => call.path))].sort()).toEqual(['/auth/admin/profile', '/dashboard/analytics', '/dashboard/stats']);
   const before = await page.locator('.admin-main').boundingBox();
   await page.locator('.admin-sidebar').hover();
   expect((await page.locator('.admin-main').boundingBox())?.x).toBe(before?.x);
@@ -237,4 +251,105 @@ test('capture the refined layouts in light, dark and mobile views', async ({ pag
   await page.goto('/login');
   await expect(page.getByRole('heading', { name: 'A fresh start. Sign in.' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('login-mobile.png'), fullPage: true });
+});
+
+test('performance charts show accurate totals and switch periods without extra requests', async ({ page, context }, testInfo) => {
+  const api = await mockApi(context);
+  await page.goto('/');
+  await expect(page.getByTestId('analytics-sales')).toHaveText('₹2,19,000');
+  await expect(page.getByTestId('analytics-payouts')).toHaveText('₹1,43,000');
+  await expect(page.getByTestId('analytics-orders')).toHaveText('56');
+  await expect(page.getByRole('img', { name: 'Monthly money movement in rupees', exact: true })).toBeVisible();
+  await page.getByText('View reporting table', { exact: true }).click();
+  await expect(page.getByRole('row', { name: 'Sep 26 ₹0 ₹0 0 0', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Weekly', exact: true }).click();
+  await expect(page.getByTestId('analytics-sales')).toHaveText('₹66,000');
+  await expect(page.getByTestId('analytics-payouts')).toHaveText('₹34,000');
+  await expect(page.getByTestId('analytics-orders')).toHaveText('29');
+  await expect(page.getByRole('img', { name: 'Weekly incoming orders', exact: true })).toBeVisible();
+  expect(api.count('/dashboard/analytics')).toBe(1);
+  await page.getByRole('button', { name: 'Monthly', exact: true }).click();
+  expect(api.count('/dashboard/analytics')).toBe(1);
+  await page.setViewportSize({ width: 1440, height: 1500 });
+  await page.locator('.analytics-section').screenshot({ path: testInfo.outputPath('performance-desktop.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Weekly', exact: true }).click();
+  await page.locator('.analytics-chart-card').first().scrollIntoViewIfNeeded();
+  await page.locator('.analytics-chart-card').first().screenshot({ path: testInfo.outputPath('performance-mobile.png'), animations: 'disabled' });
+  expect(await page.locator('.admin-main').evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  expect(await page.locator('.analytics-svg').first().getAttribute('viewBox')).not.toContain('NaN');
+});
+
+test('empty analytics show real zeroes with no invalid graph geometry', async ({ page, context }) => {
+  await mockApi(context);
+  const empty = (buckets: typeof analytics.monthly) => buckets.map((bucket) => ({ ...bucket, buybackRequests: 0, storeOrders: 0, storeSales: 0, buybackPayouts: 0 }));
+  await context.route('**/api/v1/dashboard/analytics', (route) => route.fulfill({ json: { data: { ...analytics, monthly: empty(analytics.monthly), weekly: empty(analytics.weekly) } } }));
+  await page.goto('/');
+  await expect(page.getByTestId('analytics-sales')).toHaveText('₹0');
+  await expect(page.getByTestId('analytics-payouts')).toHaveText('₹0');
+  await expect(page.getByText('No amounts recorded in this period')).toBeVisible();
+  await expect(page.getByText('No orders yet', { exact: true })).toBeVisible();
+  expect(await page.locator('.analytics-section').innerHTML()).not.toMatch(/NaN|Infinity/);
+});
+
+test('unavailable analytics do not interrupt operational metrics or the inbox', async ({ page, context }) => {
+  await mockApi(context);
+  await context.route('**/api/v1/dashboard/analytics', (route) => route.fulfill({ status: 403, json: { message: 'Unavailable' } }));
+  await page.goto('/');
+  await expect(page.getByText('Performance data is unavailable right now.')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Total Requests 120/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Recent buyback requests' })).toBeVisible();
+});
+
+test('clicking a phone opens its complete paginated history without changing price selections', async ({ page, context }, testInfo) => {
+  await mockApi(context);
+  const summary = { compared: 2, same: 0, different: 2, turncashHigher: 1, turncashLower: 1, turncashOnlyModels: 0, turncashOnlyVariants: 0, ourModelsNotOnTurncash: 0, ourVariantsNotOnTurncash: 0 };
+  const sync = {
+    _id: 'sync-1', source: 'HIGHEST_ALL', status: 'SCANNED', scannedAt: new Date().toISOString(), summary,
+    turncash: { revision: 1, brandPages: 1, modelsOnPages: 1, phones: 1, variants: 2, hidden: [], noPrice: [] },
+    changes: [{ modelId: 'model-1', variantId: 'variant-1', brandName: 'Apple', modelName: 'iPhone 15', variant: '128GB', ourPrice: 42000, turncashPrice: 43000, turncashModel: 'iPhone 15', turncashVariant: '128GB', highestSource: 'DOFY', dofyPrice: 43000 }],
+    autoAddedModels: [], autoAddedVariants: [], turncashOnlyModels: [], turncashOnlyVariants: [], ourModelsNotOnTurncash: [], ourVariantsNotOnTurncash: [], nameDifferences: [],
+  };
+  await context.route('**/api/v1/pricing/turncash/syncs**', (route) => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/syncs') ? { data: [sync], meta: { scanValidMinutes: 60 } } : { data: sync } }));
+  await context.route('**/api/v1/pricing/turncash/phone-history?**', (route) => route.fulfill({ json: { data: [{ modelId: 'model-1', variantId: 'variant-1', modelName: 'iPhone 15', brandName: 'Apple', variant: '128GB', date: '2026-12-22T06:30:00Z', syncId: 'recent-sync', action: 'APPLIED', priceBefore: 42000, priceAfter: 43000, updatedBy: 'Priya Admin', winningSource: 'DOFY' }] } }));
+  let timelineCalls = 0;
+  await context.route('**/api/v1/pricing/turncash/phones/model-1/history?**', (route) => {
+    timelineCalls++;
+    const secondPage = new URL(route.request().url()).searchParams.get('page') === '2';
+    return route.fulfill({ json: { data: [{ syncId: secondPage ? 'old-sync' : 'recent-sync', date: secondPage ? '2019-01-02T06:30:00Z' : '2026-12-22T06:30:00Z', action: secondPage ? 'AUTO_ADDED_MODEL' : 'APPLIED', variant: '128GB', priceBefore: secondPage ? null : 42000, priceAfter: secondPage ? 25000 : 43000, updatedBy: 'Priya Admin', source: 'HIGHEST_ALL', winningSource: 'DOFY', dofyPrice: 43000, scannedAt: '2026-12-22T06:00:00Z' }], meta: { total: 26, page: secondPage ? 2 : 1, totalPages: 2, limit: 25 } } });
+  });
+  await page.goto('/turncash-prices');
+  const phone = page.getByRole('button', { name: 'View all-time price history for iPhone 15' });
+  await expect(phone).toBeVisible();
+  expect(timelineCalls).toBe(0);
+  const choice = page.getByRole('checkbox', { name: 'Update iPhone 15 128GB' });
+  await expect(choice).toBeChecked();
+  await phone.click();
+  const dialog = page.getByRole('dialog', { name: 'iPhone 15', exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('26 recorded events · Page 1 of 2')).toBeVisible();
+  await expect(dialog.getByRole('cell', { name: '22 Dec 2026, 12:00:00 pm', exact: true })).toBeVisible();
+  await expect(dialog.getByText('₹43,000', { exact: true })).toBeVisible();
+  expect(timelineCalls).toBe(1);
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(dialog.getByText('26 recorded events · Page 2 of 2')).toBeVisible();
+  await expect(dialog.getByRole('cell', { name: '2 Jan 2019, 12:00:00 pm', exact: true })).toBeVisible();
+  await expect(dialog.getByText('Phone added', { exact: true })).toBeVisible();
+  await dialog.screenshot({ path: testInfo.outputPath('phone-history-desktop.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dialog.screenshot({ path: testInfo.outputPath('phone-history-mobile.png'), animations: 'disabled' });
+  expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(choice).toBeChecked();
+  await expect(phone).toBeFocused();
+  expect(timelineCalls).toBe(2);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByRole('button', { name: 'Phone Price History', exact: true }).click();
+  await page.getByRole('button', { name: 'View all-time price history for iPhone 15' }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('26 recorded events · Page 1 of 2')).toBeVisible();
+  expect(timelineCalls).toBe(2); // Reopening the same phone reuses its cached first page.
+  await dialog.getByRole('button', { name: 'Close phone price history' }).click();
+  await expect(dialog).toHaveCount(0);
 });

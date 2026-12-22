@@ -147,6 +147,7 @@ export const RequestDetailPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['admin-guest-bookings'] });
       queryClient.invalidateQueries({ queryKey: ['admin-audits'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-analytics'] });
       if (resData?.invoiceNumber) {
         setCollectionInvoiceNotice({
           invoiceNumber: resData.invoiceNumber,

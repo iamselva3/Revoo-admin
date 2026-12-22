@@ -19,6 +19,7 @@ import {
 import { apiClient } from '../../api/client';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { HistoryPhone, PhonePriceHistoryModal } from '../../components/pricing/PhonePriceHistoryModal';
 
 interface Actor {
   adminId?: string;
@@ -178,6 +179,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
   const [tab, setTab] = useState<Tab>('all');
   const [pageTab, setPageTab] = useState<'scanner' | 'phone_history'>('scanner');
   const [phoneHistorySearch, setPhoneHistorySearch] = useState('');
+  const [historyPhone, setHistoryPhone] = useState<HistoryPhone | null>(null);
   const debouncedHistorySearch = useDebouncedValue(phoneHistorySearch.trim());
   const [viewSlide, setViewSlide] = useState<'prices' | 'new_items'>('prices');
   const [brand, setBrand] = useState('');
@@ -206,6 +208,8 @@ export const TurncashPriceCheckPage: React.FC = () => {
   });
   const phoneHistory = useQuery<{
     data: Array<{
+      modelId: string;
+      variantId?: string;
       date: string;
       syncId: string;
       action: 'APPLIED' | 'UNDONE' | 'AUTO_ADDED_MODEL' | 'AUTO_ADDED_VARIANT';
@@ -263,6 +267,8 @@ export const TurncashPriceCheckPage: React.FC = () => {
     if (bgScanning && !st.running) {
       setBgScanning(false);
       queryClient.invalidateQueries({ queryKey: ['turncash-syncs', source] });
+      queryClient.invalidateQueries({ queryKey: ['phone-price-history'] });
+      queryClient.invalidateQueries({ queryKey: ['phone-price-timeline'] });
       if (st.lastSyncId) {
         setSelectedId(st.lastSyncId);
       }
@@ -272,6 +278,8 @@ export const TurncashPriceCheckPage: React.FC = () => {
   const showSync = (data: Sync) => {
     queryClient.setQueryData(['turncash-sync', data._id], { data });
     queryClient.invalidateQueries({ queryKey: ['turncash-syncs', source] });
+    queryClient.invalidateQueries({ queryKey: ['phone-price-history'] });
+    queryClient.invalidateQueries({ queryKey: ['phone-price-timeline'] });
     setSelectedId(data._id);
   };
 
@@ -320,7 +328,6 @@ export const TurncashPriceCheckPage: React.FC = () => {
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['turncash-syncs', source] });
       queryClient.invalidateQueries({ queryKey: ['turncash-auto-sync'] });
-      queryClient.invalidateQueries({ queryKey: ['phone-price-history'] });
       queryClient.invalidateQueries({ queryKey: ['admin-models'] });
       if (res.data?.sync) {
         showSync(res.data.sync);
@@ -333,7 +340,6 @@ export const TurncashPriceCheckPage: React.FC = () => {
       showSync(data);
       queryClient.invalidateQueries({ queryKey: ['turncash-syncs', source] });
       queryClient.invalidateQueries({ queryKey: ['turncash-auto-sync'] });
-      queryClient.invalidateQueries({ queryKey: ['phone-price-history'] });
       queryClient.invalidateQueries({ queryKey: ['admin-models'] });
     },
   });
@@ -470,6 +476,8 @@ export const TurncashPriceCheckPage: React.FC = () => {
         </button>
       </div>
 
+      {historyPhone && <PhonePriceHistoryModal key={historyPhone.modelId} phone={historyPhone} onClose={() => setHistoryPhone(null)} />}
+
       {pageTab === 'phone_history' ? (
         <div className="space-y-4">
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -521,7 +529,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
                       <tr key={`${row.syncId}-${row.modelName}-${row.variant}-${idx}`} className="hover:bg-slate-50">
                         <td className="px-4 py-2.5 whitespace-nowrap text-slate-600">{when(row.date)}</td>
                         <td className="px-4 py-2.5">
-                          <div className="font-semibold text-slate-900">{row.modelName}</div>
+                          <button type="button" disabled={!row.modelId} onClick={() => setHistoryPhone({ modelId: row.modelId, modelName: row.modelName, brandName: row.brandName })} className="phone-history-link" aria-label={`View all-time price history for ${row.modelName}`}><span>{row.modelName}</span><History className="h-3 w-3 shrink-0" /></button>
                           <div className="text-[11px] text-slate-500">
                             {row.brandName ? `${row.brandName} · ` : ''}
                             <span className="font-mono">{row.variant}</span>
@@ -853,7 +861,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
                                   alt={m.modelName}
                                   className="w-9 h-11 rounded-lg object-contain border border-slate-200 bg-slate-50 shrink-0"
                                 />
-                                <span className="font-semibold text-slate-900">{m.modelName}</span>
+                                <button type="button" onClick={() => setHistoryPhone({ modelId: m.modelId, modelName: m.modelName, brandName: m.brandName })} className="phone-history-link" aria-label={`View all-time price history for ${m.modelName}`}><span>{m.modelName}</span><History className="h-3 w-3 shrink-0" /></button>
                               </div>
                             </td>
                             <td className="px-4 py-2.5 text-slate-600">{m.brandName}</td>
@@ -907,7 +915,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
                       <tbody className="divide-y divide-slate-100">
                         {sync.autoAddedVariants.map((v) => (
                           <tr key={v.variantId} className="hover:bg-slate-50">
-                            <td className="px-4 py-2.5 font-semibold text-slate-900">{v.modelName}</td>
+                            <td className="px-4 py-2.5"><button type="button" onClick={() => setHistoryPhone({ modelId: v.modelId, modelName: v.modelName, brandName: v.brandName })} className="phone-history-link" aria-label={`View all-time price history for ${v.modelName}`}><span>{v.modelName}</span><History className="h-3 w-3 shrink-0" /></button></td>
                             <td className="px-4 py-2.5 text-slate-600">{v.brandName}</td>
                             <td className="px-4 py-2.5 font-mono text-slate-700">{v.variant}</td>
                             <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">{inr(v.price)}</td>
@@ -1083,7 +1091,7 @@ export const TurncashPriceCheckPage: React.FC = () => {
                             </td>
                           )}
                           <td className="px-4 py-2.5">
-                            <div className="font-semibold text-slate-900">{c.modelName}</div>
+                            <button type="button" onClick={(event) => { event.stopPropagation(); setHistoryPhone({ modelId: c.modelId, modelName: c.modelName, brandName: c.brandName }); }} className="phone-history-link" aria-label={`View all-time price history for ${c.modelName}`}><span>{c.modelName}</span><History className="h-3 w-3 shrink-0" /></button>
                             <div className="text-[11px] text-slate-500">
                               {c.brandName}
                               {spelledDifferently(c.modelName, c.turncashModel, c.brandName) ? ` · Turncash calls it ${c.turncashModel}` : ''}

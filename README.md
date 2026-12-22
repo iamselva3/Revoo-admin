@@ -4,7 +4,30 @@
 
 The operations console has a responsive, collapsible sidebar, shared light/dark
 surfaces, a refined overview, and a responsive sign-in screen. Existing API
-endpoints, mutation payloads, pricing calculations, and backend code are preserved.
+mutation payloads, pricing calculations, and order workflows are preserved.
+
+### Dashboard reporting and phone history
+
+The overview includes money trends, incoming-order bars, and an order-mix doughnut.
+The reporting switch shows 8 calendar weeks or 6 calendar months, including the
+current partial period, in Asia/Kolkata time. Both views come from one cached
+`GET /dashboard/analytics` response; it refreshes once per minute while visible.
+No extra request is sent when switching views. Zero-activity periods remain visible.
+
+Store sales show invoice value excluding cancelled/refunded/failed orders, not
+confirmed money received. Buyback payouts use completed payments and their payment
+dates. Incoming counts include all submitted buyback requests and store orders.
+
+On `/turncash-prices`, clicking a phone name opens its retained price history across
+all variants: timestamp/year, old/new price, actor, source and recorded competitor
+snapshot. `GET /pricing/turncash/phones/:modelId/history?page=1&limit=25` queries by
+stable model ID and paginates after sorting events, with no latest-80-scans cutoff.
+Updates and actual reversals appear separately; skipped reversals are excluded.
+Records of automatically added phones/variants are retained during scan cleanup.
+This timeline covers recorded competitor syncs and flat adjustments; it cannot
+reconstruct events that were never recorded or were deleted before this change.
+
+Deploy the updated backend with the admin build for these additional read endpoints.
 
 Request behavior is managed in `src/api/queryClient.ts`:
 

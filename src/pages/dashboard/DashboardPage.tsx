@@ -20,6 +20,7 @@ import {
 import { apiClient } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { DashboardMetrics, BuybackRequest } from '../../types';
+import { DashboardAnalytics } from '../../components/dashboard/DashboardAnalytics';
 
 export const DashboardPage: React.FC = () => {
   const { admin } = useAuth();
@@ -179,6 +180,8 @@ export const DashboardPage: React.FC = () => {
           </Link>;
         })}
       </div>
+
+      <DashboardAnalytics />
 
       <section className="pipeline-panel" aria-labelledby="pipeline-title">
         <div className="panel-heading"><div><h2 id="pipeline-title">Buyback pipeline</h2><p>Every stage. Every device. One place.</p></div><span className="inline-flex items-center gap-1.5 text-[9px] text-slate-500"><span className={`h-1.5 w-1.5 rounded-full ${error ? 'bg-amber-500' : 'bg-emerald-500'}`} />{error ? 'Refresh paused' : 'Updates every 15s'}</span></div>
