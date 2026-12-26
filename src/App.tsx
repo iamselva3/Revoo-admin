@@ -21,6 +21,7 @@ const AuditLogsPage = lazy(() => import('./pages/dashboard/AuditLogsPage').then(
 const CustomerLoginsPage = lazy(() => import('./pages/dashboard/CustomerLoginsPage').then((module) => ({ default: module.CustomerLoginsPage })));
 const DoorstepChecksPage = lazy(() => import('./pages/doorstep/DoorstepChecksPage').then((module) => ({ default: module.DoorstepChecksPage })));
 const VendorsPage = lazy(() => import('./pages/vendors/VendorsPage').then((module) => ({ default: module.VendorsPage })));
+const BikesPage = lazy(() => import('./pages/bikes/BikesPage').then((module) => ({ default: module.BikesPage })));
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, isLoading } = useAuth();
 
@@ -59,6 +60,7 @@ export const App: React.FC = () => {
         <Route path="requests/:id" element={<RequestDetailPage />} />
         <Route path="employees" element={<EmployeesPage />} />
         <Route path="vendors" element={<VendorsPage />} />
+        <Route path="bikes" element={<BikesPage />} />
         <Route path="doorstep-checks" element={<DoorstepChecksPage />} />
         <Route path="catalogue" element={<ModelsPage />} />
         <Route path="catalogue/brands" element={<BrandsPage />} />

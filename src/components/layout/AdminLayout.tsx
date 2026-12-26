@@ -1,11 +1,11 @@
-﻿import React, { Suspense, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import {
   LayoutDashboard, Smartphone, Tag, Inbox, HelpCircle, ShieldAlert,
   LogOut, UserCheck, Layers, Image, Receipt, Flame, ShoppingBag,
   Users, ClipboardCheck, Scale, Store, Menu, X, PanelLeftClose,
-  PanelLeftOpen, ChevronRight, RefreshCw, ArrowUpRight,
+  PanelLeftOpen, ChevronRight, RefreshCw, ArrowUpRight, Bike,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ThemeToggle } from '../common/ThemeToggle';
@@ -14,6 +14,7 @@ const navigation = [
   { label: 'Workspace', items: [
     { to: '/', label: 'Overview', icon: LayoutDashboard },
     { to: '/requests', label: 'Buyback requests', icon: Inbox },
+    { to: '/bikes', label: 'Bike inquiries & models', icon: Bike },
     { to: '/doorstep-checks', label: 'Doorstep checks', icon: ClipboardCheck },
     { to: '/customers', label: 'Customer logins', icon: UserCheck },
   ] },
