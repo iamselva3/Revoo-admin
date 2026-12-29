@@ -1,4 +1,5 @@
 import React from 'react';
+import { EvidencePhoto } from '../common/EvidencePhoto';
 import { Ban, CheckCircle2, ClipboardCheck, TrendingDown, TrendingUp, XCircle } from 'lucide-react';
 import { DoorstepCheck, DoorstepOutcome } from '../../types';
 
@@ -126,9 +127,7 @@ export const DoorstepCheckItem: React.FC<{ check: DoorstepCheck; latest?: boolea
       {check.photoUrls && check.photoUrls.length > 0 && (
         <div className="mt-3 grid grid-cols-4 sm:grid-cols-6 gap-2">
           {check.photoUrls.map((url, i) => (
-            <a key={url} href={url} target="_blank" rel="noreferrer" className="block aspect-square overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
-              <img src={url} alt={`Check photo ${i + 1}`} className="h-full w-full object-cover" />
-            </a>
+            <EvidencePhoto key={url} source={url} label={`Check photo ${i + 1}`} className="block aspect-square overflow-hidden rounded-lg border border-slate-200 bg-slate-100" imageClass="h-full w-full object-cover" />
           ))}
         </div>
       )}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { EvidencePhoto } from '../../components/common/EvidencePhoto';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -505,15 +506,7 @@ export const RequestDetailPage: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900 mb-3">Customer Device Photographs</h3>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {request.photoUrls.map((url, i) => (
-                  <a
-                    key={i}
-                    href={url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="group block relative aspect-square rounded-lg overflow-hidden border border-slate-200 bg-slate-100"
-                  >
-                    <img src={url} alt={`Photo ${i + 1}`} className="w-full h-full object-cover group-hover:scale-105 transition" />
-                  </a>
+                  <EvidencePhoto key={i} source={url} label={`Photo ${i + 1}`} className="group block relative aspect-square rounded-lg overflow-hidden border border-slate-200 bg-slate-100" imageClass="w-full h-full object-cover group-hover:scale-105 transition" />
                 ))}
               </div>
             </div>
