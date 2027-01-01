@@ -12,6 +12,7 @@ interface BikeModelRow {
   drivexPrice?: number;
   drivexModelName?: string;
   lastDrivexSyncAt?: string;
+  customPricingRules?: Partial<BikePricingConfig>;
   priceHistory?: Array<{
     date: string;
     source: string;
@@ -91,6 +92,10 @@ export const BikePricingPage: React.FC = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingPrice, setEditingPrice] = useState('');
   const [historyModel, setHistoryModel] = useState<BikeModelRow | null>(null);
+  const [rulesModel, setRulesModel] = useState<BikeModelRow | null>(null);
+  const [modelRulesDraft, setModelRulesDraft] = useState<BikePricingConfig | null>(null);
+  const [bulkMode, setBulkMode] = useState<'fixed' | 'percent'>('fixed');
+  const [bulkValue, setBulkValue] = useState('');
   const [scanResult, setScanResult] = useState<any | null>(null);
   const [draftConfig, setDraftConfig] = useState<BikePricingConfig | null>(null);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
@@ -137,6 +142,28 @@ export const BikePricingPage: React.FC = () => {
       setSavedBanner('Bike depreciation & DriveX settings saved.');
       setTimeout(() => setSavedBanner(null), 3000);
       qc.invalidateQueries({ queryKey: ['admin-bike-pricing-config'] });
+    },
+  });
+
+  const bulkAdjustMutation = useMutation({
+    mutationFn: async () =>
+      (await apiClient.post('/bikes/admin/bulk-adjust-price', { mode: bulkMode, value: Number(bulkValue) })).data,
+    onSuccess: (res) => {
+      setBulkValue('');
+      setSavedBanner(`Bulk adjusted ${res?.data?.updated ?? 0} bike models.`);
+      setTimeout(() => setSavedBanner(null), 3000);
+      qc.invalidateQueries({ queryKey: ['admin-bike-models'] });
+    },
+  });
+
+  const saveModelRulesMutation = useMutation({
+    mutationFn: async ({ id, customPricingRules }: { id: string; customPricingRules: any }) =>
+      (await apiClient.put(`/bikes/admin/models/${id}/pricing-rules`, { customPricingRules })).data,
+    onSuccess: () => {
+      setRulesModel(null);
+      setSavedBanner('Model-specific validation rules updated.');
+      setTimeout(() => setSavedBanner(null), 3000);
+      qc.invalidateQueries({ queryKey: ['admin-bike-models'] });
     },
   });
 
@@ -284,6 +311,39 @@ export const BikePricingPage: React.FC = () => {
             )}
           </div>
 
+          {/* Bulk Adjust All Models */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-xs">
+            <div>
+              <p className="font-extrabold text-slate-900">Bulk Adjust All Bike Model Prices</p>
+              <p className="text-slate-500">Add or subtract a fixed ₹ amount or % across all priced bike models in one click.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={bulkMode}
+                onChange={(e) => setBulkMode(e.target.value as 'fixed' | 'percent')}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold text-slate-800"
+              >
+                <option value="fixed">₹ Fixed (+/-)</option>
+                <option value="percent">% Percent (+/-)</option>
+              </select>
+              <input
+                type="number"
+                value={bulkValue}
+                onChange={(e) => setBulkValue(e.target.value)}
+                placeholder={bulkMode === 'fixed' ? 'e.g. 2000 or -1500' : 'e.g. 5 or -5'}
+                className="w-40 rounded-xl border border-slate-200 px-3 py-2 font-mono font-bold"
+              />
+              <button
+                type="button"
+                disabled={!bulkValue || Number(bulkValue) === 0 || bulkAdjustMutation.isPending}
+                onClick={() => bulkAdjustMutation.mutate()}
+                className="rounded-xl bg-slate-900 px-4 py-2 font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                {bulkAdjustMutation.isPending ? 'Applying…' : 'Apply to All Models'}
+              </button>
+            </div>
+          </div>
+
           {/* Search & Models Table */}
           <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 p-4">
@@ -369,13 +429,39 @@ export const BikePricingPage: React.FC = () => {
                           {m.lastDrivexSyncAt ? new Date(m.lastDrivexSyncAt).toLocaleDateString() : '—'}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => setHistoryModel(m)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
-                          >
-                            <History className="h-3 w-3" /> History ({m.priceHistory?.length || 0})
-                          </button>
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!draftConfig) return;
+                                setRulesModel(m);
+                                const merged = JSON.parse(JSON.stringify(draftConfig));
+                                if (m.customPricingRules) {
+                                  if (m.customPricingRules.ageDepreciation) Object.assign(merged.ageDepreciation, m.customPricingRules.ageDepreciation);
+                                  if (m.customPricingRules.kmDepreciation) Object.assign(merged.kmDepreciation, m.customPricingRules.kmDepreciation);
+                                  if (m.customPricingRules.ownerDepreciation) Object.assign(merged.ownerDepreciation, m.customPricingRules.ownerDepreciation);
+                                  if (m.customPricingRules.conditionDeductions) {
+                                    Object.assign(merged.conditionDeductions, m.customPricingRules.conditionDeductions);
+                                  }
+                                }
+                                setModelRulesDraft(merged);
+                              }}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                                m.customPricingRules
+                                  ? 'border-amber-400 bg-amber-50 text-amber-800'
+                                  : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+                              }`}
+                            >
+                              <Sliders className="h-3 w-3" /> {m.customPricingRules ? 'Custom Rules' : 'Rules'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setHistoryModel(m)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
+                            >
+                              <History className="h-3 w-3" /> History ({m.priceHistory?.length || 0})
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -565,6 +651,95 @@ export const BikePricingPage: React.FC = () => {
               >
                 {saveConfigMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                 Save Bike Pricing Rules
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Per-Model Validation Rules Modal */}
+      {rulesModel && modelRulesDraft && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">{rulesModel.name} — Custom Validation Rules (%)</h3>
+                <p className="text-xs text-slate-500">Overrides global depreciation percentages for this specific bike model.</p>
+              </div>
+              <button type="button" onClick={() => setRulesModel(null)} className="rounded-lg p-1 hover:bg-slate-100">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-4 max-h-[65vh] space-y-4 overflow-y-auto pr-1">
+              <div>
+                <p className="mb-2 text-xs font-extrabold text-slate-800">Age Depreciation (%)</p>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {renderPctInput('0 – 1 Year', modelRulesDraft.ageDepreciation.under1YearPct, (n) =>
+                    setModelRulesDraft({ ...modelRulesDraft, ageDepreciation: { ...modelRulesDraft.ageDepreciation, under1YearPct: n } })
+                  )}
+                  {renderPctInput('1 – 2 Years', modelRulesDraft.ageDepreciation.years1To2Pct, (n) =>
+                    setModelRulesDraft({ ...modelRulesDraft, ageDepreciation: { ...modelRulesDraft.ageDepreciation, years1To2Pct: n } })
+                  )}
+                  {renderPctInput('2 – 3 Years', modelRulesDraft.ageDepreciation.years2To3Pct, (n) =>
+                    setModelRulesDraft({ ...modelRulesDraft, ageDepreciation: { ...modelRulesDraft.ageDepreciation, years2To3Pct: n } })
+                  )}
+                  {renderPctInput('3 – 5 Years', modelRulesDraft.ageDepreciation.years3To5Pct, (n) =>
+                    setModelRulesDraft({ ...modelRulesDraft, ageDepreciation: { ...modelRulesDraft.ageDepreciation, years3To5Pct: n } })
+                  )}
+                  {renderPctInput('5 – 7 Years', modelRulesDraft.ageDepreciation.years5To7Pct, (n) =>
+                    setModelRulesDraft({ ...modelRulesDraft, ageDepreciation: { ...modelRulesDraft.ageDepreciation, years5To7Pct: n } })
+                  )}
+                  {renderPctInput('7 – 10 Years', modelRulesDraft.ageDepreciation.years7To10Pct, (n) =>
+                    setModelRulesDraft({ ...modelRulesDraft, ageDepreciation: { ...modelRulesDraft.ageDepreciation, years7To10Pct: n } })
+                  )}
+                </div>
+              </div>
+              <div>
+                <p className="mb-2 text-xs font-extrabold text-slate-800">KM Usage Depreciation (%)</p>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {renderPctInput('< 5,000 km', modelRulesDraft.kmDepreciation.under5kPct, (n) =>
+                    setModelRulesDraft({ ...modelRulesDraft, kmDepreciation: { ...modelRulesDraft.kmDepreciation, under5kPct: n } })
+                  )}
+                  {renderPctInput('5k – 15k km', modelRulesDraft.kmDepreciation.km5kTo15kPct, (n) =>
+                    setModelRulesDraft({ ...modelRulesDraft, kmDepreciation: { ...modelRulesDraft.kmDepreciation, km5kTo15kPct: n } })
+                  )}
+                  {renderPctInput('15k – 30k km', modelRulesDraft.kmDepreciation.km15kTo30kPct, (n) =>
+                    setModelRulesDraft({ ...modelRulesDraft, kmDepreciation: { ...modelRulesDraft.kmDepreciation, km15kTo30kPct: n } })
+                  )}
+                  {renderPctInput('30k – 50k km', modelRulesDraft.kmDepreciation.km30kTo50kPct, (n) =>
+                    setModelRulesDraft({ ...modelRulesDraft, kmDepreciation: { ...modelRulesDraft.kmDepreciation, km30kTo50kPct: n } })
+                  )}
+                  {renderPctInput('50,000+ km', modelRulesDraft.kmDepreciation.above50kPct, (n) =>
+                    setModelRulesDraft({ ...modelRulesDraft, kmDepreciation: { ...modelRulesDraft.kmDepreciation, above50kPct: n } })
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="mt-5 flex items-center justify-between border-t border-slate-200 pt-4">
+              <button
+                type="button"
+                onClick={() => saveModelRulesMutation.mutate({ id: rulesModel._id, customPricingRules: null })}
+                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Reset to Global Rules
+              </button>
+              <button
+                type="button"
+                disabled={saveModelRulesMutation.isPending}
+                onClick={() =>
+                  saveModelRulesMutation.mutate({
+                    id: rulesModel._id,
+                    customPricingRules: {
+                      ageDepreciation: modelRulesDraft.ageDepreciation,
+                      kmDepreciation: modelRulesDraft.kmDepreciation,
+                      ownerDepreciation: modelRulesDraft.ownerDepreciation,
+                      conditionDeductions: modelRulesDraft.conditionDeductions,
+                    },
+                  })
+                }
+                className="rounded-xl bg-slate-900 px-5 py-2 text-xs font-bold text-white hover:bg-slate-800"
+              >
+                {saveModelRulesMutation.isPending ? 'Saving…' : 'Save Model Rules'}
               </button>
             </div>
           </div>
