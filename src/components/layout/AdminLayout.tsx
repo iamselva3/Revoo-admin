@@ -24,6 +24,7 @@ const navigation = [
     { to: '/buy-inventory', label: 'Certified store', icon: ShoppingBag },
     { to: '/pricing', label: 'Pricing engine', icon: Tag },
     { to: '/turncash-prices', label: 'Turncash price check', icon: Scale },
+    { to: '/bike-pricing', label: 'Bike pricing & DriveX', icon: Bike },
     { to: '/invoices', label: 'Invoices & orders', icon: Receipt },
   ] },
   { label: 'Management', items: [
